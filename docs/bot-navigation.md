@@ -29,11 +29,11 @@ existing `BotService` method, an existing callback, or an existing FSM state:
   Capture `capture_edit` FSM with a preselected type), manage deadlines, list
   courses, recurring events, files & folders.
 - **Focus Center** — start a focus session (`focus:start|none`), active session
-  (`hub:focus:status`), focus history (`hub:insights`), habits (`hub:habits`),
+  (`hub:focus:status`), focus history (`hub:focus:history`), habits (`hub:habits`),
   focus settings (`hub:focus:settings`).
 - **Achievement Center** — productivity overview (`hub:insights`),
   completed tasks (`hub:completed`), milestones (`hub:projects`),
-  weekly review (`hub:review`).
+  weekly review (`hub:review`), progress statistics (`hub:progress`).
 - **Your Library** — my files (`menu:files`), folders (`hub:folders`), notes
   (`hub:notes`), upload file (`hub:upload`), search (`hub:search` FSM →
   `BotService.search`), recent documents (`hub:recent`).
