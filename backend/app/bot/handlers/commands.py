@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from uuid import UUID
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, FSInputFile, Message
 
 from app.bot.dispatcher import dp
 from app.bot.formatting import help_text, welcome_text
@@ -43,6 +44,24 @@ async def _get_or_create_user(svc: BotService, tg_id: int, tg_user):
 # ---------------------------------------------------------------------------
 # /start
 # ---------------------------------------------------------------------------
+def _welcome_image() -> FSInputFile | None:
+    """Locate the custom welcome illustration; None when it's unavailable."""
+    candidates: list[Path] = []
+    configured = (settings.TELEGRAM_WELCOME_IMAGE or "").strip()
+    if configured:
+        candidates.append(Path(configured).expanduser())
+    # Bundled asset shipped inside the package; never an inaccessible hardcode.
+    bundled = Path(__file__).resolve().parent.parent.parent / "assets" / "welcome.png"
+    candidates.append(bundled)
+    for path in candidates:
+        try:
+            if path.is_file():
+                return FSInputFile(path)
+        except OSError:
+            continue
+    return None
+
+
 @router.message(CommandStart())
 async def cmd_start(message: Message) -> None:
     tg = message.from_user
@@ -51,14 +70,20 @@ async def cmd_start(message: Message) -> None:
     async with AsyncSessionLocal() as db:
         svc = BotService(db, settings)
         user = await _get_or_create_user(svc, tg.id, tg)
-    await message.answer(
-        welcome_text(
-            tg.first_name,
-            app_configured=mini_app_url() is not None,
-            onboarding=user is not None and not user.onboarding_completed,
-        ),
-        reply_markup=home_keyboard(),
+    caption = welcome_text(
+        tg.first_name,
+        app_configured=mini_app_url() is not None,
+        onboarding=user is not None and not user.onboarding_completed,
     )
+    keyboard = home_keyboard()
+    image = _welcome_image()
+    if image is not None:
+        try:
+            await message.answer_photo(image, caption=caption, reply_markup=keyboard)
+            return
+        except Exception:  # noqa: BLE001 - fall back to a text welcome card
+            pass
+    await message.answer(caption, reply_markup=keyboard)
 
 
 @router.message(Command("menu"))
