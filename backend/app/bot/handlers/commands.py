@@ -11,13 +11,13 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from app.bot.dispatcher import dp
-from app.bot.formatting import help_text, welcome_text
+from app.bot.formatting import category_card_text, help_text, welcome_text
 from app.bot.keyboards import (
+    category_keyboard,
     home_keyboard,
     main_menu_keyboard,
     mini_app_url,
     quick_add_confirm_keyboard,
-    settings_keyboard,
     welcome_app_keyboard,
 )
 from app.bot.service import BotService
@@ -287,8 +287,8 @@ async def cmd_items(message: Message) -> None:
 @router.message(Command("settings"))
 async def cmd_settings(message: Message) -> None:
     await message.answer(
-        "⚙️ <b>Settings</b>\n\nChoose what to configure:",
-        reply_markup=settings_keyboard(),
+        category_card_text("settings"),
+        reply_markup=category_keyboard("settings"),
     )
 
 

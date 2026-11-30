@@ -42,6 +42,7 @@ from app.bot.keyboards import (
     CB_HUB_DEADLINES,
     CB_HUB_FILES,
     CB_HUB_FOCUS,
+    CB_HUB_FOCUS_HISTORY,
     CB_HUB_FOCUS_SETTINGS,
     CB_HUB_FOCUS_STATUS,
     CB_HUB_FOLDERS,
@@ -55,6 +56,7 @@ from app.bot.keyboards import (
     CB_HUB_PERSONALIZATION,
     CB_HUB_PLAN,
     CB_HUB_PROFILE,
+    CB_HUB_PROGRESS,
     CB_HUB_PROJECTS,
     CB_HUB_RECENT,
     CB_HUB_RECURRING,
@@ -110,6 +112,8 @@ HANDLED_HUB_CALLBACKS = frozenset(
         CB_HUB_RECENT,
         CB_HUB_PERSONALIZATION,
         CB_HUB_UPLOAD,
+        CB_HUB_FOCUS_HISTORY,
+        CB_HUB_PROGRESS,
     }
 )
 
@@ -269,6 +273,19 @@ async def on_hub_insights(callback: CallbackQuery) -> None:
     await _safe_edit(callback, insights_text(summary), home_keyboard())
 
 
+@router.callback_query(F.data == CB_HUB_PROGRESS)
+async def on_hub_progress(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        summary = await svc.insights_summary(user)
+    await _safe_edit(callback, insights_text(summary), category_keyboard("achieve"))
+
+
 @router.callback_query(F.data == CB_HUB_REVIEW)
 async def on_hub_review(callback: CallbackQuery) -> None:
     tg = callback.from_user
@@ -377,6 +394,28 @@ async def on_hub_focus_status(callback: CallbackQuery) -> None:
         )
         return
     await _safe_edit(callback, focus_session_text(session), category_keyboard("focus"))
+
+
+@router.callback_query(F.data == CB_HUB_FOCUS_HISTORY)
+async def on_hub_focus_history(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        sessions = await svc.focus_history(user)
+    lines = ["📊 <b>Focus history</b>"]
+    if not sessions:
+        lines.append("No completed focus sessions yet. Start one with ▶️ Start Focus.")
+    for session in sessions[:15]:
+        started = session.started_at.strftime("%d %b %H:%M") if session.started_at else "—"
+        minutes = session.elapsed_seconds // 60
+        lines.append(
+            f"• {started} — {minutes}m focused, {session.status.value}"
+        )
+    await _safe_edit(callback, "\n".join(lines), category_keyboard("focus"))
 
 
 @router.callback_query(F.data == CB_HUB_FOCUS_SETTINGS)

@@ -177,6 +177,11 @@ class BotService:
 
         return await FocusService(self.db, self.settings).get_active(user)
 
+    async def focus_history(self, user: User, limit: int = 20):
+        from app.services.focus_service import FocusService
+
+        return await FocusService(self.db, self.settings).history(user, limit=limit)
+
     async def focus_start(self, user: User, item_id: UUID | None = None):
         from app.services.focus_service import FocusService
 

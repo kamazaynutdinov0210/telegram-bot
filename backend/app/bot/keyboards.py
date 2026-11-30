@@ -110,6 +110,8 @@ CB_HUB_SUPPORT = "hub:support"
 CB_HUB_RECENT = "hub:recent"
 CB_HUB_PERSONALIZATION = "hub:personalization"
 CB_HUB_UPLOAD = "hub:upload"
+CB_HUB_FOCUS_HISTORY = "hub:focus:history"
+CB_HUB_PROGRESS = "hub:progress"
 
 HUB_CARD_CALLBACKS = (
     CB_HUB_MAIN,
@@ -320,7 +322,7 @@ def welcome_app_keyboard() -> InlineKeyboardMarkup | None:
     if not url:
         return None
     kb = InlineKeyboardBuilder()
-    kb.button(text="Open ChronoMate", web_app=WebAppInfo(url=url))
+    kb.button(text="🚀 Open ChronoMate", web_app=WebAppInfo(url=url))
     kb.adjust(1)
     return kb.as_markup()
 
@@ -366,17 +368,17 @@ CATEGORY_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "focus": (
         ("▶️ Start Focus", f"{CB_FOCUS_START}|none"),
         ("⏸ Active Session", CB_HUB_FOCUS_STATUS),
-        ("📊 Focus History", CB_HUB_INSIGHTS),
+        ("📊 Focus History", CB_HUB_FOCUS_HISTORY),
         ("🌱 Habits", CB_HUB_HABITS),
         ("🔔 Focus Settings", CB_HUB_FOCUS_SETTINGS),
         ("🔙 Back to Menu", CB_HUB_MAIN),
     ),
     "achieve": (
-        ("📊 Productivity Overview", CB_HUB_ACHIEVE),
+        ("📊 Productivity Overview", CB_HUB_INSIGHTS),
         ("✅ Completed Tasks", CB_HUB_COMPLETED),
         ("🏆 Milestones", CB_HUB_PROJECTS),
         ("📅 Weekly Review", CB_HUB_REVIEW),
-        ("📈 Progress Statistics", CB_HUB_INSIGHTS),
+        ("📈 Progress Statistics", CB_HUB_PROGRESS),
         ("🔙 Back to Menu", CB_HUB_MAIN),
     ),
     "library": (
@@ -532,6 +534,8 @@ __all__ = [
     "CB_HUB_RECENT",
     "CB_HUB_PERSONALIZATION",
     "CB_HUB_UPLOAD",
+    "CB_HUB_FOCUS_HISTORY",
+    "CB_HUB_PROGRESS",
     "CB_MENU_FILES",
     "CB_MENU_HELP",
     "HUB_CARD_CALLBACKS",
