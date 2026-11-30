@@ -6,11 +6,6 @@ Mini App. If `TELEGRAM_MINI_APP_URL` is a public HTTPS URL, an additional
 **Open ChronoMate** button opens the WebApp inside Telegram; it never replaces
 the chat-only actions.
 
-The `/start` welcome is a branded photo card (caption + the same keyboard) when
-a custom welcome illustration is available: `TELEGRAM_WELCOME_IMAGE` may point
-at any image, otherwise the bundled `app/assets/welcome.png` is used, and if
-neither is readable the bot falls back to a text-only welcome card.
-
 ## Main menu
 
 | Button | Callback | Destination |

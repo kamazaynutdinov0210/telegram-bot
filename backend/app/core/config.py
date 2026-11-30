@@ -64,8 +64,6 @@ class Settings(BaseSettings):
     TELEGRAM_INIT_DATA_MAX_AGE_SECONDS: int = 300
     TELEGRAM_WEBHOOK_SECRET: str = ""
     TELEGRAM_WEBHOOK_URL: str = ""
-    # Optional custom /start welcome illustration; falls back to bundled asset, then text.
-    TELEGRAM_WELCOME_IMAGE: str = ""
 
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://chronomate:chronomate@localhost:5432/chronomate"
