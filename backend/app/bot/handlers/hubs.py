@@ -15,7 +15,6 @@ from aiogram.types import CallbackQuery, Message
 
 from app.bot.dispatcher import dp
 from app.bot.formatting import (
-    category_card_text,
     focus_session_text,
     focus_settings_text,
     help_text,
@@ -71,6 +70,7 @@ from app.bot.keyboards import (
     mini_app_url,
 )
 from app.bot.service import BotService
+from app.bot.ui import show_visual_card
 from app.core.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.models.calendar_item import ItemType
@@ -119,20 +119,44 @@ HANDLED_HUB_CALLBACKS = frozenset(
 
 
 async def _safe_edit(callback: CallbackQuery, text: str, reply_markup=None) -> None:
-    """Edit the triggering message, tolerating stale/duplicate button presses."""
+    """Edit a message safely whether it's text or media; tolerate stale presses."""
+    msg = callback.message
+    # 1) text message
     try:
-        await callback.message.edit_text(text, reply_markup=reply_markup)  # type: ignore[union-attr]
-    except Exception:  # noqa: BLE001 - message may be changed or deleted
+        await msg.edit_text(text, reply_markup=reply_markup)  # type: ignore[union-attr]
+        await callback.answer()
+        return
+    except Exception:  # noqa: BLE001 - media message / changed / deleted
+        pass
+    # 2) media message: edit caption instead of text
+    edit_caption = getattr(msg, "edit_caption", None)
+    if edit_caption is not None:
+        try:
+            await edit_caption(text, reply_markup=reply_markup, parse_mode="HTML")
+            await callback.answer()
+            return
+        except Exception:  # noqa: BLE001
+            pass
+    # 3) last resort: send a new message and clear the stale keyboard
+    try:
+        clear = getattr(msg, "edit_reply_markup", None)
+        if clear is not None:
+            try:
+                await clear(reply_markup=None)
+            except Exception:  # noqa: BLE001
+                pass
+        await msg.answer(text, reply_markup=reply_markup)  # type: ignore[union-attr]
+    except Exception:  # noqa: BLE001
         pass
     await callback.answer()
 
 
 async def _show_card(callback: CallbackQuery, name: str) -> None:
-    """Render a category card without touching user data."""
+    """Render a premium visual category card (real image + keyboard)."""
     if not callback.from_user:
         await callback.answer()
         return
-    await _safe_edit(callback, category_card_text(name), category_keyboard(name))
+    await show_visual_card(callback, name)
 
 
 def _user_fields(tg) -> dict[str, str | None]:
@@ -151,10 +175,11 @@ async def on_hub_main(callback: CallbackQuery) -> None:
     if not tg:
         await callback.answer()
         return
-    await _safe_edit(
+    await show_visual_card(
         callback,
-        welcome_text(tg.first_name, app_configured=mini_app_url() is not None),
-        home_keyboard(),
+        "welcome",
+        caption=welcome_text(tg.first_name, app_configured=mini_app_url() is not None),
+        keyboard=home_keyboard(),
     )
 
 

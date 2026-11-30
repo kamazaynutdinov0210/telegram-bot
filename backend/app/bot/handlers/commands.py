@@ -21,6 +21,7 @@ from app.bot.keyboards import (
     welcome_app_keyboard,
 )
 from app.bot.service import BotService
+from app.bot.ui import send_visual_message
 from app.core.config import get_settings
 from app.db.session import AsyncSessionLocal
 
@@ -51,14 +52,12 @@ async def cmd_start(message: Message) -> None:
     async with AsyncSessionLocal() as db:
         svc = BotService(db, settings)
         user = await _get_or_create_user(svc, tg.id, tg)
-    await message.answer(
-        welcome_text(
-            tg.first_name,
-            app_configured=mini_app_url() is not None,
-            onboarding=user is not None and not user.onboarding_completed,
-        ),
-        reply_markup=home_keyboard(),
+    caption = welcome_text(
+        tg.first_name,
+        app_configured=mini_app_url() is not None,
+        onboarding=user is not None and not user.onboarding_completed,
     )
+    await send_visual_message(message, "welcome", caption=caption, keyboard=home_keyboard())
 
 
 @router.message(Command("menu"))
