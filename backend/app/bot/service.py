@@ -12,9 +12,16 @@ from app.core.config import Settings
 from app.models.calendar_item import ItemStatus
 from app.models.user import User
 from app.repositories.user_repo import UserRepository
+from app.schemas.focus import FocusSettings
+from app.schemas.notification import NotificationList
+from app.schemas.onboarding import OnboardingStatus
 from app.services.attachment_service import AttachmentService
 from app.services.calendar_service import CalendarService
+from app.services.folder_service import FolderService
 from app.services.nlp_parser import parse_natural_language
+from app.services.note_service import NoteService
+from app.services.notification_service import NotificationService
+from app.services.project_service import ProjectService
 
 
 class BotService:
@@ -30,6 +37,10 @@ class BotService:
         self.calendar = CalendarService(db, settings)
         self.attachments = AttachmentService(db, settings)
         self.users = UserRepository(db)
+        self.notes = NoteService(db)
+        self.folders = FolderService(db)
+        self.projects = ProjectService(db)
+        self.notifications = NotificationService(db)
 
     # ------------------------------------------------------------------ user
     async def get_or_create_user(
@@ -210,6 +221,34 @@ class BotService:
         from app.services.academic_service import AcademicService
 
         return await AcademicService(self.db).list_courses(user)
+
+    async def list_recurring(self, user: User) -> list[Any]:
+        """Return the user's recurring calendar items (real rows only)."""
+        items = await self.calendar.repo.list_items(user.id, limit=50)
+        return [
+            item
+            for item in items
+            if getattr(item, "recurrence_rule", None) or getattr(item, "recurrence_id", None)
+        ]
+
+    async def list_notes(self, user: User) -> list[Any]:
+        return await self.notes.list_notes(user)
+
+    async def list_folders(self, user: User) -> list[Any]:
+        return await self.folders.list_folders(user)
+
+    def focus_settings(self, user: User) -> FocusSettings:
+        from app.services.focus_service import FocusService
+
+        return FocusService(self.db, self.settings).get_settings(user)
+
+    def onboarding_status(self, user: User) -> OnboardingStatus:
+        from app.services.onboarding_service import OnboardingService
+
+        return OnboardingService(self.db, self.settings).status(user)
+
+    async def list_notifications(self, user: User) -> NotificationList:
+        return await self.notifications.list_notifications(user)
 
     async def plan_today(self, user: User):
         from datetime import UTC, date, datetime, timedelta

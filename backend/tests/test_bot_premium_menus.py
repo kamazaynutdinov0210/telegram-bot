@@ -90,7 +90,7 @@ def test_home_keyboard_is_chat_first_and_webapp_is_optional(monkeypatch) -> None
     app_buttons = [button for button in buttons if button.web_app]
     assert [button.callback_data for button in hub_buttons] == list(HOME_CALLBACKS)
     assert len(app_buttons) == 1
-    assert app_buttons[0].text == "Open ChronoMate"
+    assert app_buttons[0].text == "🚀 Open ChronoMate"
     assert app_buttons[0].web_app.url == "https://app.example.com/chrono"
 
 
@@ -122,7 +122,7 @@ def test_welcome_and_category_cards_are_branded_and_escaped() -> None:
         assert CATEGORY_DESCRIPTIONS[name] in text
 
     card = category_card_text("plan")
-    assert "<b>ChronoMate · Plan</b>" in card
+    assert "<b>ChronoMate · Plan Center</b>" in card
     assert CATEGORY_DESCRIPTIONS["plan"] in card
     assert "Choose an action below." in card
 

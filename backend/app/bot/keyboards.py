@@ -96,6 +96,20 @@ CB_HUB_BACKUP = "hub:backup"
 CB_MENU_FILES = "menu:files"
 CB_MENU_HELP = "menu:help"
 
+CB_HUB_CALENDAR = "hub:calendar"
+CB_HUB_RECURRING = "hub:recurring"
+CB_HUB_FOCUS_STATUS = "hub:focus:status"
+CB_HUB_FOCUS_SETTINGS = "hub:focus:settings"
+CB_HUB_FILES = "hub:files"
+CB_HUB_NOTES = "hub:notes"
+CB_HUB_FOLDERS = "hub:folders"
+CB_HUB_PROJECTS = "hub:projects"
+CB_HUB_PROFILE = "hub:profile"
+CB_HUB_NOTIFICATIONS = "hub:notifications"
+CB_HUB_SUPPORT = "hub:support"
+CB_HUB_RECENT = "hub:recent"
+CB_HUB_PERSONALIZATION = "hub:personalization"
+
 HUB_CARD_CALLBACKS = (
     CB_HUB_MAIN,
     CB_HUB_PLAN,
@@ -311,73 +325,87 @@ def welcome_app_keyboard() -> InlineKeyboardMarkup | None:
 
 
 def home_keyboard() -> InlineKeyboardMarkup:
-    """Compact chat-first category menu; WebApp is an optional supplement.
+    """Premium chat-first category menu; WebApp is an optional supplement.
+
+    Row 1: 📅 Plan | 🎯 Focus
+    Row 2: 📈 Achieve | 📚 Library
+    Row 3: ⚙️ Settings & Help
+    Row 4: 🚀 Open ChronoMate (WebApp, only when configured)
 
     The callback buttons always work without the Mini App, so Telegram-only
     users keep every navigation path available.
     """
     kb = InlineKeyboardBuilder()
-    for label, data in (
-        ("Plan", CB_HUB_PLAN),
-        ("Focus", CB_HUB_FOCUS),
-        ("Achieve", CB_HUB_ACHIEVE),
-        ("Library", CB_HUB_LIBRARY),
-        ("Settings & Help", CB_HUB_SETTINGS),
-    ):
-        kb.button(text=label, callback_data=data)
+    kb.button(text="📅 Plan", callback_data=CB_HUB_PLAN)
+    kb.button(text="🎯 Focus", callback_data=CB_HUB_FOCUS)
+    kb.button(text="📈 Achieve", callback_data=CB_HUB_ACHIEVE)
+    kb.button(text="📚 Library", callback_data=CB_HUB_LIBRARY)
+    kb.button(text="⚙️ Settings & Help", callback_data=CB_HUB_SETTINGS)
+    row_sizes: tuple[int, ...] = (2, 2, 1)
     url = mini_app_url()
     if url:
-        kb.button(text="Open ChronoMate", web_app=WebAppInfo(url=url))
-    kb.adjust(2)
+        kb.button(text="🚀 Open ChronoMate", web_app=WebAppInfo(url=url))
+        row_sizes = (2, 2, 1, 1)
+    kb.adjust(*row_sizes)
     return kb.as_markup()
 
 
 # Every action below is an existing bot flow (service method, callback, or FSM).
 CATEGORY_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "plan": (
-        ("Today", CB_DATE_TODAY),
-        ("Add task", CB_HUB_ADD_TASK),
-        ("Add event", CB_HUB_ADD_EVENT),
-        ("Add assignment", CB_HUB_ADD_ASSIGNMENT),
-        ("Deadlines", CB_HUB_DEADLINES),
-        ("Courses", CB_HUB_COURSES),
-        ("Files", CB_MENU_FILES),
-        ("Main menu", CB_HUB_MAIN),
+        ("📆 Open Calendar", CB_DATE_TODAY),
+        ("➕ Add Event", CB_HUB_ADD_EVENT),
+        ("✅ Add Task", CB_HUB_ADD_TASK),
+        ("📝 Add Assignment", CB_HUB_ADD_ASSIGNMENT),
+        ("⏰ Manage Deadlines", CB_HUB_DEADLINES),
+        ("🔁 Recurring Events", CB_HUB_RECURRING),
+        ("📂 Files & Folders", CB_HUB_FILES),
+        ("🔙 Back to Menu", CB_HUB_MAIN),
     ),
     "focus": (
-        ("Start focus", f"{CB_FOCUS_START}|none"),
-        ("Habits", CB_HUB_HABITS),
-        ("Statistics", CB_HUB_INSIGHTS),
-        ("Main menu", CB_HUB_MAIN),
+        ("▶️ Start Focus", f"{CB_FOCUS_START}|none"),
+        ("⏸ Active Session", CB_HUB_FOCUS_STATUS),
+        ("📊 Focus History", CB_HUB_INSIGHTS),
+        ("🌱 Habits", CB_HUB_HABITS),
+        ("🔔 Focus Settings", CB_HUB_FOCUS_SETTINGS),
+        ("🔙 Back to Menu", CB_HUB_MAIN),
     ),
     "achieve": (
-        ("Daily overview", CB_DATE_TODAY),
-        ("Weekly review", CB_HUB_REVIEW),
-        ("Progress", CB_HUB_INSIGHTS),
-        ("Completed", CB_HUB_COMPLETED),
-        ("Main menu", CB_HUB_MAIN),
+        ("📊 Productivity Overview", CB_HUB_ACHIEVE),
+        ("✅ Completed Tasks", CB_HUB_COMPLETED),
+        ("🏆 Milestones", CB_HUB_PROJECTS),
+        ("📅 Weekly Review", CB_HUB_REVIEW),
+        ("📈 Progress Statistics", CB_HUB_INSIGHTS),
+        ("🔙 Back to Menu", CB_HUB_MAIN),
     ),
     "library": (
-        ("My files", CB_MENU_FILES),
-        ("Search", CB_HUB_SEARCH),
-        ("Main menu", CB_HUB_MAIN),
+        ("📁 My Files", CB_MENU_FILES),
+        ("📂 Folders", CB_HUB_FOLDERS),
+        ("📝 Notes", CB_HUB_NOTES),
+        ("📎 Upload File", CB_HUB_FILES),
+        ("🔍 Search Library", CB_HUB_SEARCH),
+        ("🗂 Recent Documents", CB_HUB_RECENT),
+        ("🔙 Back to Menu", CB_HUB_MAIN),
     ),
     "settings": (
-        ("Timezone", CB_SETTINGS_TZ),
-        ("Google Calendar", CB_SETTINGS_GCAL),
-        ("Backup", CB_HUB_BACKUP),
-        ("Help", CB_HUB_HELP),
-        ("Main menu", CB_HUB_MAIN),
+        ("👤 Profile", CB_HUB_PROFILE),
+        ("🌍 Timezone", CB_SETTINGS_TZ),
+        ("🔔 Notifications", CB_HUB_NOTIFICATIONS),
+        ("🎨 Personalization", CB_HUB_PERSONALIZATION),
+        ("📅 Google Calendar", CB_SETTINGS_GCAL),
+        ("❓ Help & Commands", CB_HUB_HELP),
+        ("💬 Support", CB_HUB_SUPPORT),
+        ("🔙 Back to Menu", CB_HUB_MAIN),
     ),
     "help": (
-        ("Settings", CB_HUB_SETTINGS),
-        ("Main menu", CB_HUB_MAIN),
+        ("⚙️ Settings & Help", CB_HUB_SETTINGS),
+        ("🔙 Back to Menu", CB_HUB_MAIN),
     ),
 }
 
 
 def category_keyboard(name: str) -> InlineKeyboardMarkup:
-    """Return the compact action keyboard for one category card."""
+    """Return the action keyboard for one category card."""
     if name == "main":
         return home_keyboard()
     actions = CATEGORY_ACTIONS.get(name, CATEGORY_ACTIONS["help"])
@@ -489,6 +517,19 @@ __all__ = [
     "CB_HUB_COMPLETED",
     "CB_HUB_SEARCH",
     "CB_HUB_BACKUP",
+    "CB_HUB_CALENDAR",
+    "CB_HUB_RECURRING",
+    "CB_HUB_FOCUS_STATUS",
+    "CB_HUB_FOCUS_SETTINGS",
+    "CB_HUB_FILES",
+    "CB_HUB_NOTES",
+    "CB_HUB_FOLDERS",
+    "CB_HUB_PROJECTS",
+    "CB_HUB_PROFILE",
+    "CB_HUB_NOTIFICATIONS",
+    "CB_HUB_SUPPORT",
+    "CB_HUB_RECENT",
+    "CB_HUB_PERSONALIZATION",
     "CB_MENU_FILES",
     "CB_MENU_HELP",
     "HUB_CARD_CALLBACKS",

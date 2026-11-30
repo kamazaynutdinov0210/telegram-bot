@@ -171,6 +171,32 @@ def focus_session_text(session) -> str:
     return "\n".join(lines)
 
 
+def focus_settings_text(settings) -> str:
+    """Render focus preferences for Telegram."""
+    return (
+        "🔔 <b>Focus settings</b>\n\n"
+        f"⏱️ Session length: {settings.session_minutes} min\n"
+        f"☕ Break after: {settings.break_minutes} min\n"
+        f"✅ Record completed sessions: {'Yes' if settings.record_completed else 'No'}\n\n"
+        "Use the ▶️ Start Focus button to begin a Pomodoro session."
+    )
+
+
+def onboarding_status_text(status) -> str:
+    """Render persisted personalization/onboarding status for Telegram."""
+    mode = str(status.planning_mode) if status.planning_mode else "—"
+    return (
+        "🎨 <b>Personalization</b>\n\n"
+        f"✅ Onboarding completed: {'Yes' if status.completed else 'No'}\n"
+        f"🌐 Timezone: {escape(status.timezone)}\n"
+        f"🧭 Planning mode: {escape(mode)}\n"
+        f"🕘 Working hours: {status.working_hours_start} – {status.working_hours_end}\n"
+        f"⏳ Buffer: {status.buffer_minutes} min\n"
+        f"🔔 Daily digest: {'Yes' if status.notification_prefs.daily_digest else 'No'}\n"
+        f"📅 Weekly review: {'Yes' if status.notification_prefs.weekly_review else 'No'}"
+    )
+
+
 def attachments_list_text(count: int) -> str:
     if count == 0:
         return "No attachments."
@@ -180,21 +206,21 @@ def attachments_list_text(count: int) -> str:
 PRODUCT_NAME = "ChronoMate"
 
 CATEGORY_TITLES: dict[str, str] = {
-    "plan": "Plan",
-    "focus": "Focus",
-    "achieve": "Achieve",
-    "library": "Library",
-    "settings": "Settings & Help",
+    "plan": "Plan Center",
+    "focus": "Focus Center",
+    "achieve": "Achievement Center",
+    "library": "Your Library",
+    "settings": "Settings & Support",
     "help": "Help",
     "main": "Home",
 }
 
 CATEGORY_DESCRIPTIONS: dict[str, str] = {
-    "plan": "Organize your schedule and manage your tasks.",
-    "focus": "Protect your attention and build consistent routines.",
-    "achieve": "Track your progress and review your productivity.",
-    "library": "Keep your files, notes, and documents organized.",
-    "settings": "Personalize your workspace and get help when you need it.",
+    "plan": "Organize your schedule, tasks, assignments, and deadlines.",
+    "focus": "Protect your attention and build consistent study habits.",
+    "achieve": "Understand your progress and celebrate completed work.",
+    "library": "Keep your study materials, files, notes, and documents organized.",
+    "settings": "Personalize your ChronoMate workspace and get help when you need it.",
     "help": "Answers and shortcuts for using ChronoMate in Telegram.",
     "main": "Your ChronoMate workspace, organized around five categories.",
 }
@@ -212,7 +238,7 @@ def welcome_text(
     app_configured: bool = False,
     onboarding: bool = False,
 ) -> str:
-    """Short branded welcome that explains the five Telegram categories."""
+    """Short branded welcome that explains the Telegram categories."""
     greeting = f"Hi {escape(first_name.strip())} — " if first_name and first_name.strip() else ""
     lines = [
         f"<b>{PRODUCT_NAME}</b>",
@@ -272,6 +298,8 @@ __all__ = [
     "attachments_list_text",
     "workspace_card_text",
     "focus_session_text",
+    "focus_settings_text",
+    "onboarding_status_text",
     "help_text",
     "PRODUCT_NAME",
     "CATEGORY_TITLES",

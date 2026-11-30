@@ -7,12 +7,21 @@ never trust identifiers supplied in callback data.
 
 from __future__ import annotations
 
+from datetime import date
+
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from app.bot.dispatcher import dp
-from app.bot.formatting import category_card_text, help_text, welcome_text
+from app.bot.formatting import (
+    category_card_text,
+    focus_session_text,
+    focus_settings_text,
+    help_text,
+    onboarding_status_text,
+    welcome_text,
+)
 from app.bot.handlers.academic import courses_text
 from app.bot.handlers.backup import deliver_backup
 from app.bot.handlers.capture import CAPTURE_EDIT
@@ -27,19 +36,32 @@ from app.bot.keyboards import (
     CB_HUB_ADD_EVENT,
     CB_HUB_ADD_TASK,
     CB_HUB_BACKUP,
+    CB_HUB_CALENDAR,
     CB_HUB_COMPLETED,
     CB_HUB_COURSES,
     CB_HUB_DEADLINES,
+    CB_HUB_FILES,
     CB_HUB_FOCUS,
+    CB_HUB_FOCUS_SETTINGS,
+    CB_HUB_FOCUS_STATUS,
+    CB_HUB_FOLDERS,
     CB_HUB_HABITS,
     CB_HUB_HELP,
     CB_HUB_INSIGHTS,
     CB_HUB_LIBRARY,
     CB_HUB_MAIN,
+    CB_HUB_NOTES,
+    CB_HUB_NOTIFICATIONS,
+    CB_HUB_PERSONALIZATION,
     CB_HUB_PLAN,
+    CB_HUB_PROFILE,
+    CB_HUB_PROJECTS,
+    CB_HUB_RECENT,
+    CB_HUB_RECURRING,
     CB_HUB_REVIEW,
     CB_HUB_SEARCH,
     CB_HUB_SETTINGS,
+    CB_HUB_SUPPORT,
     HUB_CARD_CALLBACKS,
     category_keyboard,
     home_keyboard,
@@ -73,6 +95,19 @@ HANDLED_HUB_CALLBACKS = frozenset(
         CB_HUB_COMPLETED,
         CB_HUB_SEARCH,
         CB_HUB_BACKUP,
+        CB_HUB_CALENDAR,
+        CB_HUB_RECURRING,
+        CB_HUB_FOCUS_STATUS,
+        CB_HUB_FOCUS_SETTINGS,
+        CB_HUB_FILES,
+        CB_HUB_NOTES,
+        CB_HUB_FOLDERS,
+        CB_HUB_PROJECTS,
+        CB_HUB_PROFILE,
+        CB_HUB_NOTIFICATIONS,
+        CB_HUB_SUPPORT,
+        CB_HUB_RECENT,
+        CB_HUB_PERSONALIZATION,
     }
 )
 
@@ -81,7 +116,7 @@ async def _safe_edit(callback: CallbackQuery, text: str, reply_markup=None) -> N
     """Edit the triggering message, tolerating stale/duplicate button presses."""
     try:
         await callback.message.edit_text(text, reply_markup=reply_markup)  # type: ignore[union-attr]
-    except Exception:  # noqa: BLE001 - message may be unchanged/deleted
+    except Exception:  # noqa: BLE001 - message may be changed or deleted
         pass
     await callback.answer()
 
@@ -277,6 +312,231 @@ async def on_hub_search(callback: CallbackQuery, state: FSMContext) -> None:
     )
 
 
+@router.callback_query(F.data == CB_HUB_BACKUP)
+async def on_hub_backup(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        status_text = await deliver_backup(svc, user, tg.id)
+    await _safe_edit(callback, status_text, category_keyboard("settings"))
+
+
+@router.callback_query(F.data == CB_HUB_CALENDAR)
+async def on_hub_calendar(callback: CallbackQuery) -> None:
+    """Open the calendar: today's schedule."""
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        text, kb = await svc.get_date_detail_text(user, date.today())
+    await _safe_edit(callback, text, kb)
+
+
+@router.callback_query(F.data == CB_HUB_RECURRING)
+async def on_hub_recurring(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        recurring = await svc.list_recurring(user)
+    lines = ["🔁 <b>Recurring events</b>"]
+    if not recurring:
+        lines.append("No recurring events yet. Add one from the Plan workspace.")
+    for item in recurring:
+        lines.append(f"• {item.title}")
+    await _safe_edit(callback, "\n".join(lines), category_keyboard("plan"))
+
+
+@router.callback_query(F.data == CB_HUB_FOCUS_STATUS)
+async def on_hub_focus_status(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        session = await svc.focus_active(user)
+    if session is None:
+        await _safe_edit(
+            callback,
+            "🎯 No focus session is currently running. Start one from the Focus category.",
+            category_keyboard("focus"),
+        )
+        return
+    await _safe_edit(callback, focus_session_text(session), category_keyboard("focus"))
+
+
+@router.callback_query(F.data == CB_HUB_FOCUS_SETTINGS)
+async def on_hub_focus_settings(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        focus = svc.focus_settings(user)
+    await _safe_edit(callback, focus_settings_text(focus), category_keyboard("focus"))
+
+
+@router.callback_query(F.data == CB_HUB_FILES)
+async def on_hub_files(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        files = await svc.attachments.list_all_for_user(user)
+    lines = ["📂 <b>Your files</b>"]
+    if not files:
+        lines.append("No files yet. Send a document to attach it.")
+    for att in files[:20]:
+        lines.append(f"• {att.display_name}")
+    await _safe_edit(callback, "\n".join(lines), category_keyboard("library"))
+
+
+@router.callback_query(F.data == CB_HUB_NOTES)
+async def on_hub_notes(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        notes = await svc.list_notes(user)
+    lines = ["📝 <b>Your notes</b>"]
+    if not notes:
+        lines.append("No notes yet. Use Quick Create → Note.")
+    for note in notes[:20]:
+        lines.append(f"• {note.title}")
+    await _safe_edit(callback, "\n".join(lines), category_keyboard("library"))
+
+
+@router.callback_query(F.data == CB_HUB_FOLDERS)
+async def on_hub_folders(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        folders = await svc.list_folders(user)
+    lines = ["🗂 <b>Your folders</b>"]
+    if not folders:
+        lines.append("No folders yet. Create one from the Mini App Files workspace.")
+    for folder in folders:
+        lines.append(f"• {folder.name}")
+    await _safe_edit(callback, "\n".join(lines), category_keyboard("library"))
+
+
+@router.callback_query(F.data == CB_HUB_PROJECTS)
+async def on_hub_projects(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        projects = await svc.list_projects(user)
+    lines = ["📦 <b>Your projects</b>"]
+    if not projects:
+        lines.append("No projects yet. Use Quick Create → Project.")
+    for project in projects:
+        lines.append(f"• {project.title}")
+    await _safe_edit(callback, "\n".join(lines), home_keyboard())
+
+
+@router.callback_query(F.data == CB_HUB_PROFILE)
+async def on_hub_profile(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+    text = (
+        "👤 <b>Profile</b>\n\n"
+        f"Name: {tg.first_name or tg.username or '—'}\n"
+        f"Timezone: {user.timezone or 'UTC'}\n"
+        f"Notifications enabled: {user.notifications_enabled}"
+    )
+    await _safe_edit(callback, text, category_keyboard("settings"))
+
+
+@router.callback_query(F.data == CB_HUB_NOTIFICATIONS)
+async def on_hub_notifications(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        notifications = await svc.list_notifications(user)
+    lines = ["🔔 <b>Notifications</b>"]
+    if not notifications.items:
+        lines.append("No notification history yet.")
+    for item in notifications.items[:20]:
+        lines.append(f"• {item.item_title} — reminded {item.remind_at:%d %b %H:%M}")
+    await _safe_edit(callback, "\n".join(lines), category_keyboard("settings"))
+
+
+@router.callback_query(F.data == CB_HUB_PERSONALIZATION)
+async def on_hub_personalization(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        status = svc.onboarding_status(user)
+    await _safe_edit(callback, onboarding_status_text(status), category_keyboard("settings"))
+
+
+@router.callback_query(F.data == CB_HUB_SUPPORT)
+async def on_hub_support(callback: CallbackQuery) -> None:
+    if not callback.from_user:
+        await callback.answer()
+        return
+    await _safe_edit(callback, help_text(), category_keyboard("help"))
+
+
+@router.callback_query(F.data == CB_HUB_RECENT)
+async def on_hub_recent(callback: CallbackQuery) -> None:
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        files = await svc.attachments.list_all_for_user(user)
+    lines = ["🗂 <b>Recent documents</b>"]
+    if not files:
+        lines.append("No recent documents yet. Send a file to attach it.")
+    for att in files[:20]:
+        lines.append(f"• {att.display_name}")
+    await _safe_edit(callback, "\n".join(lines), category_keyboard("library"))
+
+
 @router.message(F.state == STATE_HUB_SEARCH, F.text & ~F.text.startswith("/"))
 async def on_hub_search_text(message: Message, state: FSMContext) -> None:
     tg = message.from_user
@@ -298,19 +558,6 @@ async def on_hub_search_text(message: Message, state: FSMContext) -> None:
             )
             return
     await message.answer(search_text(result, query), reply_markup=category_keyboard("library"))
-
-
-@router.callback_query(F.data == CB_HUB_BACKUP)
-async def on_hub_backup(callback: CallbackQuery) -> None:
-    tg = callback.from_user
-    if not tg:
-        await callback.answer()
-        return
-    async with AsyncSessionLocal() as db:
-        svc = BotService(db, settings)
-        user = await svc.get_or_create_user(**_user_fields(tg))
-        status = await deliver_backup(svc, user, tg.id)
-    await _safe_edit(callback, status, category_keyboard("settings"))
 
 
 dp.include_router(router)
@@ -335,4 +582,17 @@ __all__ = [
     "on_hub_completed",
     "on_hub_search",
     "on_hub_backup",
+    "on_hub_calendar",
+    "on_hub_recurring",
+    "on_hub_focus_status",
+    "on_hub_focus_settings",
+    "on_hub_files",
+    "on_hub_notes",
+    "on_hub_folders",
+    "on_hub_projects",
+    "on_hub_profile",
+    "on_hub_notifications",
+    "on_hub_personalization",
+    "on_hub_support",
+    "on_hub_recent",
 ]
