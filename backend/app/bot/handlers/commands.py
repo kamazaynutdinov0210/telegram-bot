@@ -285,9 +285,11 @@ async def cmd_items(message: Message) -> None:
 # ---------------------------------------------------------------------------
 @router.message(Command("settings"))
 async def cmd_settings(message: Message) -> None:
-    await message.answer(
-        category_card_text("settings"),
-        reply_markup=category_keyboard("settings"),
+    await send_visual_message(
+        message,
+        "settings",
+        caption=category_card_text("settings"),
+        keyboard=category_keyboard("settings"),
     )
 
 

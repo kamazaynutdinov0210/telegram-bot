@@ -15,7 +15,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot.dispatcher import dp
-from app.bot.formatting import category_card_text, help_text
+from app.bot.formatting import help_text
 from app.bot.keyboards import (
     CB_DATE_NEXT,
     CB_DATE_PREV,
@@ -24,10 +24,10 @@ from app.bot.keyboards import (
     CB_SETTINGS,
     CB_SETTINGS_GCAL,
     CB_SETTINGS_TZ,
-    category_keyboard,
     main_menu_keyboard,
 )
 from app.bot.service import BotService
+from app.bot.ui import show_visual_card
 from app.core.config import get_settings
 from app.core.security import create_access_token
 from app.db.session import AsyncSessionLocal
@@ -64,11 +64,12 @@ async def _show_date(callback: CallbackQuery, target: date) -> None:
 # ---------------------------------------------------------------- main menu
 @router.callback_query(F.data == CB_MAIN_MENU)
 async def on_main_menu(callback: CallbackQuery) -> None:
-    await callback.message.edit_text(  # type: ignore[union-attr]
-        "🏠 <b>ChronoMate main menu</b>\n\nWhat would you like to do?",
-        reply_markup=main_menu_keyboard(),
+    await show_visual_card(
+        callback,
+        "welcome",
+        caption="🏠 <b>ChronoMate main menu</b>\n\nWhat would you like to do?",
+        keyboard=main_menu_keyboard(),
     )
-    await callback.answer()
 
 
 @router.callback_query(F.data == "menu:help")
@@ -159,11 +160,7 @@ async def on_files(callback: CallbackQuery) -> None:
 # ------------------------------------------------------------------ settings
 @router.callback_query(F.data == CB_SETTINGS)
 async def on_settings(callback: CallbackQuery) -> None:
-    await callback.message.edit_text(  # type: ignore[union-attr]
-        category_card_text("settings"),
-        reply_markup=category_keyboard("settings"),
-    )
-    await callback.answer()
+    await show_visual_card(callback, "settings")
 
 
 @router.callback_query(F.data == CB_SETTINGS_TZ)
