@@ -109,6 +109,7 @@ CB_HUB_NOTIFICATIONS = "hub:notifications"
 CB_HUB_SUPPORT = "hub:support"
 CB_HUB_RECENT = "hub:recent"
 CB_HUB_PERSONALIZATION = "hub:personalization"
+CB_HUB_UPLOAD = "hub:upload"
 
 HUB_CARD_CALLBACKS = (
     CB_HUB_MAIN,
@@ -382,7 +383,7 @@ CATEGORY_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("📁 My Files", CB_MENU_FILES),
         ("📂 Folders", CB_HUB_FOLDERS),
         ("📝 Notes", CB_HUB_NOTES),
-        ("📎 Upload File", CB_HUB_FILES),
+        ("📎 Upload File", CB_HUB_UPLOAD),
         ("🔍 Search Library", CB_HUB_SEARCH),
         ("🗂 Recent Documents", CB_HUB_RECENT),
         ("🔙 Back to Menu", CB_HUB_MAIN),
@@ -530,6 +531,7 @@ __all__ = [
     "CB_HUB_SUPPORT",
     "CB_HUB_RECENT",
     "CB_HUB_PERSONALIZATION",
+    "CB_HUB_UPLOAD",
     "CB_MENU_FILES",
     "CB_MENU_HELP",
     "HUB_CARD_CALLBACKS",

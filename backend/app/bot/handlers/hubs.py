@@ -62,6 +62,7 @@ from app.bot.keyboards import (
     CB_HUB_SEARCH,
     CB_HUB_SETTINGS,
     CB_HUB_SUPPORT,
+    CB_HUB_UPLOAD,
     HUB_CARD_CALLBACKS,
     category_keyboard,
     home_keyboard,
@@ -108,6 +109,7 @@ HANDLED_HUB_CALLBACKS = frozenset(
         CB_HUB_SUPPORT,
         CB_HUB_RECENT,
         CB_HUB_PERSONALIZATION,
+        CB_HUB_UPLOAD,
     }
 )
 
@@ -519,6 +521,21 @@ async def on_hub_support(callback: CallbackQuery) -> None:
     await _safe_edit(callback, help_text(), category_keyboard("help"))
 
 
+@router.callback_query(F.data == CB_HUB_UPLOAD)
+async def on_hub_upload(callback: CallbackQuery) -> None:
+    """Upload file: send the user into the existing secure upload flow."""
+    if not callback.from_user:
+        await callback.answer()
+        return
+    await _safe_edit(
+        callback,
+        "📎 <b>Upload a file</b>\n\n"
+        "Send me any document or photo in this chat. You'll get an editable "
+        "draft before anything is created, and you can review or attach it.",
+        category_keyboard("library"),
+    )
+
+
 @router.callback_query(F.data == CB_HUB_RECENT)
 async def on_hub_recent(callback: CallbackQuery) -> None:
     tg = callback.from_user
@@ -595,4 +612,5 @@ __all__ = [
     "on_hub_personalization",
     "on_hub_support",
     "on_hub_recent",
+    "on_hub_upload",
 ]

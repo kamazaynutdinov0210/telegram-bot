@@ -35,7 +35,7 @@ existing `BotService` method, an existing callback, or an existing FSM state:
   completed tasks (`hub:completed`), milestones (`hub:projects`),
   weekly review (`hub:review`).
 - **Your Library** — my files (`menu:files`), folders (`hub:folders`), notes
-  (`hub:notes`), upload file (`hub:files`), search (`hub:search` FSM →
+  (`hub:notes`), upload file (`hub:upload`), search (`hub:search` FSM →
   `BotService.search`), recent documents (`hub:recent`).
 - **Settings & Support** — profile (`hub:profile`), timezone
   (`settings:tz`), notifications (`hub:notifications`), personalization
