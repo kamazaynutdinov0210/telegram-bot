@@ -1,0 +1,161 @@
+"""Tests for the persistent reminder worker."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.db.base import Base
+from app.models.calendar_item import CalendarItem, ItemStatus, ItemType
+from app.models.reminder import Reminder, ReminderStatus
+from app.models.user import User
+from app.worker.reminder_worker import ReminderWorker
+
+
+class FakeBot:
+    """Minimal bot double that records sent messages."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.sent: list[dict] = []
+        self.fail = fail
+        self.session = FakeSession()
+
+    async def send_message(self, *, chat_id, text, reply_markup=None):
+        if self.fail:
+            raise RuntimeError("Telegram temporarily unavailable")
+        self.sent.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup})
+
+
+class FakeSession:
+    async def close(self) -> None:
+        return None
+
+
+async def _seed(db: AsyncSession, *, remind_at: datetime, status: ReminderStatus):
+    user = User(telegram_id=123456, username="student", timezone="UTC")
+    db.add(user)
+    await db.flush()
+    item = CalendarItem(
+        user_id=user.id,
+        title="CS301 Midterm",
+        item_type=ItemType.EXAM,
+        status=ItemStatus.PENDING,
+        start_at=datetime.now(UTC) + timedelta(days=1),
+        timezone="UTC",
+    )
+    db.add(item)
+    await db.flush()
+    rem = Reminder(
+        user_id=user.id,
+        item_id=item.id,
+        remind_at=remind_at,
+        status=status,
+        idempotency_key=f"rem-{item.id}-{uuid4().hex}",
+    )
+    db.add(rem)
+    await db.commit()
+    return rem, user, item
+
+
+@pytest.mark.asyncio
+async def test_due_reminder_is_delivered_once(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with worker._session_factory() as db:
+        rem, user, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PENDING,
+        )
+        reminder_id = rem.id
+        telegram_id = user.telegram_id
+
+    fake_bot = FakeBot()
+
+    async def fake_bot_instance():
+        return fake_bot
+
+    worker._bot_instance = fake_bot_instance  # type: ignore[method-assign]
+
+    await worker._process_due_reminders()
+
+    assert len(fake_bot.sent) == 1
+    assert fake_bot.sent[0]["chat_id"] == telegram_id
+    assert "CS301 Midterm" in fake_bot.sent[0]["text"]
+
+    # Verify it was marked sent.
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.SENT
+        assert updated.sent_at is not None
+    await worker._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_retry_backoff_on_failure(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with worker._session_factory() as db:
+        rem, _, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PENDING,
+        )
+        reminder_id = rem.id
+
+    fake_bot = FakeBot(fail=True)
+
+    async def fake_bot_instance():
+        return fake_bot
+
+    worker._bot_instance = fake_bot_instance  # type: ignore[method-assign]
+
+    await worker._process_due_reminders()
+
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.PENDING
+        assert updated.retry_count == 1
+        assert updated.next_retry_at is not None
+        assert updated.last_error is not None
+    await worker._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_recovery_resets_processing_reminders(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with worker._session_factory() as db:
+        rem, _, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PROCESSING,
+        )
+        reminder_id = rem.id
+
+    await worker._recover_interrupted()
+
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.PENDING
+        assert updated.next_retry_at is not None
+    await worker._engine.dispose()
