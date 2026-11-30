@@ -1,10 +1,26 @@
 # Telegram bot navigation
 
-ChronoMate's Telegram bot is chat-first. The branded `/start` message explains
-the five categories and presents a callback keyboard that works without the
-Mini App. If `TELEGRAM_MINI_APP_URL` is a public HTTPS URL, an additional
-**Open ChronoMate** button opens the WebApp inside Telegram; it never replaces
-the chat-only actions.
+ChronoMate's Telegram bot is chat-first AND visual. Telegram does not let a bot
+recolor native keyboard buttons or paint custom "cards", but it does let us send
+and edit **media** messages. `app/bot/ui.py` is the visual message system:
+
+- `/start`, `/menu`, `/settings`, the main menu, **Back to Menu**, and every
+  category hub send/edit a real **photo card** (image + caption + inline keyboard)
+  instead of a plain text menu.
+- Real assets are checked in under `app/assets/` (regenerate with
+  `python -m scripts.make_assets`): `chronomate_welcome.png`,
+  `chronomate_plan.png`, `chronomate_focus.png`, `chronomate_achieve.png`,
+  `chronomate_library.png`, `chronomate_settings.png`.
+- Category landing cards use `send_photo()` for a new card and
+  **`edit_message_media`** to swap image + caption + keyboard in place when
+  navigating (no message flooding). `_safe_edit` for data views edits
+  `edit_message_text`, or **`edit_message_caption`** on a media message, clears a
+  stale keyboard before sending a new message, and safely ignores Telegram
+  "message is not modified"/deleted errors.
+- Every callback is always `answer()`ed once; ownership is re-checked server-side.
+- If `TELEGRAM_MINI_APP_URL` is a public HTTPS URL, **🚀 Open ChronoMate** opens
+  the WebApp; it never replaces the chat-only actions. If no image asset exists
+  or Telegram rejects media, a safe text card is the last-resort fallback.
 
 ## Main menu
 
