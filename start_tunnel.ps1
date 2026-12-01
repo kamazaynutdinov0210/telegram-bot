@@ -30,7 +30,8 @@ Write-Host "(Make sure 'npm run serve:all' is running in another terminal.)" -Fo
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $exe
-$psi.Arguments = "tunnel --url http://127.0.0.1:$Port"
+# QUIC (UDP) quick tunnels fail in restricted networks; force HTTP/2 over TCP.
+$psi.Arguments = "tunnel --url http://127.0.0.1:$Port --protocol http2"
 $psi.RedirectStandardError = $true
 $psi.RedirectStandardOutput = $true
 $psi.UseShellExecute = $false
