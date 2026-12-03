@@ -113,9 +113,7 @@ async def on_capture_text(message: Message, state: FSMContext) -> None:
 
     data = await state.get_data()
     source_ref = (
-        data.get("source_reference")
-        if current == CAPTURE_REVIEW
-        else _source_reference(message)
+        data.get("source_reference") if current == CAPTURE_REVIEW else _source_reference(message)
     )
 
     if current == CAPTURE_REVIEW:

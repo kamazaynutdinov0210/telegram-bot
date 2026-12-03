@@ -44,17 +44,20 @@ $proc.StartInfo = $psi
 # Drain stdout in the background so the pipe cannot fill up.
 $null = $proc.StandardOutput.ReadToEndAsync()
 
-# Read stderr until the quick-tunnel URL appears.
+# Read stderr until the quick-tunnel URL appears AND registration succeeds.
+# (The "quick Tunnel has been created" banner can appear before registration.)
 $url = $null
-while (-not $proc.HasExited -and -not $url) {
+$registered = $false
+while (-not $proc.HasExited -and -not ($url -and $registered)) {
     $line = $proc.StandardError.ReadLine()
     if ($null -eq $line) { break }
-    if ($line -match '(https://[a-zA-Z0-9-]+\.trycloudflare\.com)') {
+    if (-not $url -and $line -match '(https://[a-zA-Z0-9-]+\.trycloudflare\.com)') {
         $url = $Matches[1]
     }
+    if ($line -match 'Registered tunnel connection') { $registered = $true }
 }
 
-if ($url) {
+if ($url -and $registered) {
     $content = Get-Content $envFile -Raw
     $content = $content -replace 'TELEGRAM_MINI_APP_URL=.*', "TELEGRAM_MINI_APP_URL=$url"
     $content = $content -replace 'CORS_ORIGINS=.*', "CORS_ORIGINS=$url,https://web.telegram.org"
@@ -66,6 +69,11 @@ if ($url) {
     Write-Host "  .env updated." -ForegroundColor Green
     Write-Host "  Next: restart the bot so it uses this URL." -ForegroundColor Yellow
     Write-Host "==============================================" -ForegroundColor Green
+    Write-Host ""
+} else {
+    Write-Host ""
+    Write-Host "Tunnel did not register (Unauthorized: Tunnel not found / network)." -ForegroundColor Red
+    Write-Host ".env NOT updated. Try again, or use 'npx localtunnel --port $Port'." -ForegroundColor Red
     Write-Host ""
 }
 

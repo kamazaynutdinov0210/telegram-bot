@@ -19,6 +19,7 @@ from app.bot.keyboards import (
     main_menu_keyboard,
 )
 from app.bot.service import BotService
+from app.bot.ui import safe_edit_message
 from app.core.config import get_settings
 from app.db.session import AsyncSessionLocal
 
@@ -41,10 +42,7 @@ def _action_kb(session) -> InlineKeyboardBuilder:
 
 async def _show_active(target, session) -> None:
     keyboard = _action_kb(session).as_markup()
-    try:
-        await target.edit_text(focus_session_text(session), reply_markup=keyboard)  # type: ignore[union-attr]
-    except Exception:  # noqa: BLE001 - stale/duplicate press
-        pass
+    await safe_edit_message(target, focus_session_text(session), keyboard)
 
 
 async def _prompt_item(target, svc: BotService, user) -> None:
@@ -58,13 +56,11 @@ async def _prompt_item(target, svc: BotService, user) -> None:
     kb.button(text="🎯 General session", callback_data=f"{CB_FOCUS_START}|none")
     kb.button(text="🔙 Main menu", callback_data="menu:main")
     kb.adjust(1)
-    try:
-        await target.edit_text(  # type: ignore[union-attr]
-            "🎯 <b>Start a focus session</b>\n\nChoose an item, or start a general session.",
-            reply_markup=kb.as_markup(),
-        )
-    except Exception:  # noqa: BLE001
-        pass
+    await safe_edit_message(
+        target,
+        "🎯 <b>Start a focus session</b>\n\nChoose an item, or start a general session.",
+        kb.as_markup(),
+    )
 
 
 @router.message(F.text == "/focus")
@@ -160,13 +156,11 @@ async def on_focus_action(callback: CallbackQuery) -> None:
             await callback.answer(str(getattr(exc, "detail", "Could not update")), show_alert=True)
             return
     if action_raw == CB_FOCUS_CANCEL:
-        try:
-            await callback.message.edit_text(  # type: ignore[union-attr]
-                f"🗑️ Focus session cancelled. Time tracked: {session.elapsed_seconds // 60}m.",
-                reply_markup=main_menu_keyboard(),
-            )
-        except Exception:  # noqa: BLE001
-            pass
+        await safe_edit_message(
+            callback.message,
+            f"🗑️ Focus session cancelled. Time tracked: {session.elapsed_seconds // 60}m.",
+            main_menu_keyboard(),
+        )
     else:
         await _show_active(callback.message, session)
     await callback.answer("Updated")

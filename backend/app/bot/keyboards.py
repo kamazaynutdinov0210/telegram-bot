@@ -113,6 +113,16 @@ CB_HUB_UPLOAD = "hub:upload"
 CB_HUB_FOCUS_HISTORY = "hub:focus:history"
 CB_HUB_PROGRESS = "hub:progress"
 
+# Premium category redesign callbacks
+CB_HUB_ALL_TASKS = "hub:all_tasks"
+CB_HUB_TIMER = "hub:timer"
+CB_HUB_ACHIEVEMENTS = "hub:achievements"
+CB_HUB_DOCUMENTS = "hub:documents"
+CB_HUB_LANGUAGE = "hub:language"
+CB_SET_LANGUAGE = "set:lang"
+CB_HUB_OPEN_APP = "hub:open_app"
+CB_NOTIF_TOGGLE = "notif:toggle"
+
 HUB_CARD_CALLBACKS = (
     CB_HUB_MAIN,
     CB_HUB_PLAN,
@@ -159,8 +169,7 @@ def item_card_keyboard(
             callback_data=_cb(CB_ITEM_ATTACH, item_id),
         )
     kb.button(
-        text="🔔 Reminders"
-        + (" ✅" if has_pending_reminder else ""),
+        text="🔔 Reminders" + (" ✅" if has_pending_reminder else ""),
         callback_data=_cb(CB_ITEM_REMINDERS, item_id),
     )
     status_toggle = "✅ Complete" if True else "⏳ Reopen"
@@ -328,15 +337,17 @@ def welcome_app_keyboard() -> InlineKeyboardMarkup | None:
 
 
 def home_keyboard() -> InlineKeyboardMarkup:
-    """Premium chat-first category menu; WebApp is an optional supplement.
+    """Premium welcome category menu (real inline buttons).
 
     Row 1: 📅 Plan | 🎯 Focus
     Row 2: 📈 Achieve | 📚 Library
     Row 3: ⚙️ Settings & Help
-    Row 4: 🚀 Open ChronoMate (WebApp, only when configured)
+    Row 4: 🚀 Open ChronoMate
 
-    The callback buttons always work without the Mini App, so Telegram-only
-    users keep every navigation path available.
+    Every callback button always works without the Mini App. The final
+    🚀 Open ChronoMate button is a real Telegram ``web_app`` button when a
+    public HTTPS Mini App URL is configured; otherwise it falls back to a
+    callback action so it is never a dead button.
     """
     kb = InlineKeyboardBuilder()
     kb.button(text="📅 Plan", callback_data=CB_HUB_PLAN)
@@ -344,66 +355,73 @@ def home_keyboard() -> InlineKeyboardMarkup:
     kb.button(text="📈 Achieve", callback_data=CB_HUB_ACHIEVE)
     kb.button(text="📚 Library", callback_data=CB_HUB_LIBRARY)
     kb.button(text="⚙️ Settings & Help", callback_data=CB_HUB_SETTINGS)
-    row_sizes: tuple[int, ...] = (2, 2, 1)
     url = mini_app_url()
     if url:
         kb.button(text="🚀 Open ChronoMate", web_app=WebAppInfo(url=url))
-        row_sizes = (2, 2, 1, 1)
-    kb.adjust(*row_sizes)
+    else:
+        kb.button(text="🚀 Open ChronoMate", callback_data=CB_HUB_OPEN_APP)
+    kb.adjust(2, 2, 1, 1)
     return kb.as_markup()
 
 
 # Every action below is an existing bot flow (service method, callback, or FSM).
+# Premium category layouts (see MASTER PROMPT — Telegram chat UI redesign).
 CATEGORY_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "plan": (
         ("📆 Open Calendar", CB_DATE_TODAY),
-        ("➕ Add Event", CB_HUB_ADD_EVENT),
-        ("✅ Add Task", CB_HUB_ADD_TASK),
+        ("➕ Add Task", CB_HUB_ADD_TASK),
         ("📝 Add Assignment", CB_HUB_ADD_ASSIGNMENT),
-        ("⏰ Manage Deadlines", CB_HUB_DEADLINES),
-        ("🔁 Recurring Events", CB_HUB_RECURRING),
-        ("📂 Files & Folders", CB_HUB_FILES),
-        ("🔙 Back to Menu", CB_HUB_MAIN),
+        ("⏰ Deadlines", CB_HUB_DEADLINES),
+        ("📁 Files & Folders", CB_HUB_FILES),
+        ("📋 All Tasks", CB_HUB_ALL_TASKS),
+        ("⬅️ Main Menu", CB_HUB_MAIN),
     ),
     "focus": (
         ("▶️ Start Focus", f"{CB_FOCUS_START}|none"),
-        ("⏸ Active Session", CB_HUB_FOCUS_STATUS),
+        ("⏱ Timer", CB_HUB_TIMER),
+        ("🌱 My Habits", CB_HUB_HABITS),
         ("📊 Focus History", CB_HUB_FOCUS_HISTORY),
-        ("🌱 Habits", CB_HUB_HABITS),
-        ("🔔 Focus Settings", CB_HUB_FOCUS_SETTINGS),
-        ("🔙 Back to Menu", CB_HUB_MAIN),
+        ("⬅️ Main Menu", CB_HUB_MAIN),
     ),
     "achieve": (
-        ("📊 Productivity Overview", CB_HUB_INSIGHTS),
-        ("✅ Completed Tasks", CB_HUB_COMPLETED),
-        ("🏆 Milestones", CB_HUB_PROJECTS),
+        ("📊 My Statistics", CB_HUB_INSIGHTS),
+        ("🏆 Achievements", CB_HUB_ACHIEVEMENTS),
         ("📅 Weekly Review", CB_HUB_REVIEW),
-        ("📈 Progress Statistics", CB_HUB_PROGRESS),
-        ("🔙 Back to Menu", CB_HUB_MAIN),
+        ("📈 Progress", CB_HUB_PROGRESS),
+        ("⬅️ Main Menu", CB_HUB_MAIN),
     ),
     "library": (
         ("📁 My Files", CB_MENU_FILES),
         ("📂 Folders", CB_HUB_FOLDERS),
-        ("📝 Notes", CB_HUB_NOTES),
+        ("📝 My Notes", CB_HUB_NOTES),
         ("📎 Upload File", CB_HUB_UPLOAD),
         ("🔍 Search Library", CB_HUB_SEARCH),
-        ("🗂 Recent Documents", CB_HUB_RECENT),
-        ("🔙 Back to Menu", CB_HUB_MAIN),
+        ("📚 Documents", CB_HUB_DOCUMENTS),
+        ("⬅️ Main Menu", CB_HUB_MAIN),
     ),
     "settings": (
-        ("👤 Profile", CB_HUB_PROFILE),
-        ("🌍 Timezone", CB_SETTINGS_TZ),
+        ("👤 My Profile", CB_HUB_PROFILE),
         ("🔔 Notifications", CB_HUB_NOTIFICATIONS),
-        ("🎨 Personalization", CB_HUB_PERSONALIZATION),
-        ("📅 Google Calendar", CB_SETTINGS_GCAL),
-        ("❓ Help & Commands", CB_HUB_HELP),
-        ("💬 Support", CB_HUB_SUPPORT),
-        ("🔙 Back to Menu", CB_HUB_MAIN),
+        ("🌐 Language", CB_HUB_LANGUAGE),
+        ("🎨 Appearance", CB_HUB_PERSONALIZATION),
+        ("💾 Backup & Restore", CB_HUB_BACKUP),
+        ("❓ Help", CB_HUB_HELP),
+        ("⬅️ Main Menu", CB_HUB_MAIN),
     ),
     "help": (
         ("⚙️ Settings & Help", CB_HUB_SETTINGS),
-        ("🔙 Back to Menu", CB_HUB_MAIN),
+        ("⬅️ Main Menu", CB_HUB_MAIN),
     ),
+}
+
+# Explicit row layout per category (matches the premium spec exactly).
+_CATEGORY_ROWS: dict[str, tuple[int, ...]] = {
+    "plan": (2, 2, 2, 1),
+    "focus": (2, 2, 1),
+    "achieve": (2, 2, 1),
+    "library": (2, 2, 2, 1),
+    "settings": (2, 2, 2, 1),
+    "help": (1, 1),
 }
 
 
@@ -411,11 +429,12 @@ def category_keyboard(name: str) -> InlineKeyboardMarkup:
     """Return the action keyboard for one category card."""
     if name == "main":
         return home_keyboard()
-    actions = CATEGORY_ACTIONS.get(name, CATEGORY_ACTIONS["help"])
+    key = name if name in CATEGORY_ACTIONS else "help"
+    actions = CATEGORY_ACTIONS[key]
     kb = InlineKeyboardBuilder()
     for label, data in actions:
         kb.button(text=label, callback_data=data)
-    kb.adjust(2)
+    kb.adjust(*_CATEGORY_ROWS.get(key, (2,)))
     return kb.as_markup()
 
 
@@ -536,6 +555,14 @@ __all__ = [
     "CB_HUB_UPLOAD",
     "CB_HUB_FOCUS_HISTORY",
     "CB_HUB_PROGRESS",
+    "CB_HUB_ALL_TASKS",
+    "CB_HUB_TIMER",
+    "CB_HUB_ACHIEVEMENTS",
+    "CB_HUB_DOCUMENTS",
+    "CB_HUB_LANGUAGE",
+    "CB_SET_LANGUAGE",
+    "CB_HUB_OPEN_APP",
+    "CB_NOTIF_TOGGLE",
     "CB_MENU_FILES",
     "CB_MENU_HELP",
     "HUB_CARD_CALLBACKS",

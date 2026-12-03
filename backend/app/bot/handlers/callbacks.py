@@ -33,6 +33,7 @@ from app.bot.keyboards import (
     main_menu_keyboard,
 )
 from app.bot.service import BotService
+from app.bot.ui import safe_edit, safe_edit_message
 from app.core.config import get_settings
 from app.db.session import AsyncSessionLocal
 
@@ -40,8 +41,8 @@ router = Router()
 settings = get_settings()
 
 # FSM states
-STATE_EDIT_ITEM = "editing_item"            # {"item_id": str} -> next text updates item
-STATE_RESCHEDULE = "rescheduling_item"      # {"item_id": str} -> next text sets date/time
+STATE_EDIT_ITEM = "editing_item"  # {"item_id": str} -> next text updates item
+STATE_RESCHEDULE = "rescheduling_item"  # {"item_id": str} -> next text sets date/time
 STATE_CONFIRM_DELETE = "confirm_delete_item"  # {"item_id": str}
 
 
@@ -62,14 +63,12 @@ async def _render_item_card(
 ) -> None:
     item = await svc.get_owned_item_or_none(user, item_id)
     if not item:
-        await callback.message.edit_text("❗ Item not found or not yours.")  # type: ignore[union-attr]
+        await safe_edit_message(callback.message, "❗ Item not found or not yours.")
         await callback.answer()
         return
 
     resp = svc.calendar.to_item_response(item, user.id)
-    has_pending = any(
-        r.status.value == "pending" for r in item.reminders
-    )
+    has_pending = any(r.status.value == "pending" for r in item.reminders)
     text = item_card_text(
         title=resp.title,
         item_type=resp.item_type,
@@ -90,17 +89,13 @@ async def _render_item_card(
         has_attachments=len(resp.attachments) > 0,
         has_pending_reminder=has_pending,
     )
-    await callback.message.edit_text(text, reply_markup=kb)  # type: ignore[union-attr]
+    await safe_edit_message(callback.message, text, kb)
     await callback.answer()
 
 
 async def _safe_edit(callback: CallbackQuery, text: str, reply_markup=None) -> None:
     """Edit the triggering message, tolerating stale/duplicate button presses."""
-    try:
-        await callback.message.edit_text(text, reply_markup=reply_markup)  # type: ignore[union-attr]
-    except Exception:  # noqa: BLE001 - message may be unchanged/deleted
-        pass
-    await callback.answer()
+    await safe_edit(callback, text, reply_markup)
 
 
 # -------------------------------------------------------------- rem:snooze
@@ -191,9 +186,8 @@ async def on_item_files(callback: CallbackQuery) -> None:
     kb.button(text="📤 Add file", callback_data=f"item:attach|{item_id}")
     kb.button(text="🔙 Back to item", callback_data=f"item:view|{item_id}")
     kb.adjust(1, 2)
-    text = (
-        f"📂 <b>Files for {escape(item.title)}</b>\n"
-        + ("\n".join(f"• {escape(a.display_name)}" for a in files) if files else "No files yet.")
+    text = f"📂 <b>Files for {escape(item.title)}</b>\n" + (
+        "\n".join(f"• {escape(a.display_name)}" for a in files) if files else "No files yet."
     )
     await _safe_edit(callback, text, kb.as_markup())
 
@@ -247,7 +241,7 @@ async def on_item_workspace(callback: CallbackQuery) -> None:
     kb = InlineKeyboardBuilder()
     kb.button(text="🔙 Back to item", callback_data=f"item:view|{item_id}")
     kb.adjust(1)
-    await callback.message.edit_text(text, reply_markup=kb.as_markup())  # type: ignore[union-attr]
+    await safe_edit_message(callback.message, text, kb.as_markup())
     await callback.answer()
 
 
@@ -263,14 +257,15 @@ async def on_item_edit(callback: CallbackQuery, state: FSMContext) -> None:
         return
     await state.set_state(STATE_EDIT_ITEM)
     await state.update_data(item_id=str(item_id))
-    await callback.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit_message(
+        callback.message,
         "✏️ <b>Edit item</b>\n\nSend updated details in plain language. "
         "I'll update the title, date/time, priority, type, or course.\n\n"
         "Examples:\n"
         "• <i>Reschedule to Monday 2pm</i>\n"
         "• <i>Change priority to urgent</i>\n"
         "• <i>Rename to CS301 Final Exam</i>",
-        reply_markup=main_menu_keyboard(),
+        main_menu_keyboard(),
     )
     await callback.answer("Send your changes as a message.")
 
@@ -287,7 +282,8 @@ async def on_item_reschedule(callback: CallbackQuery, state: FSMContext) -> None
         return
     await state.set_state(STATE_RESCHEDULE)
     await state.update_data(item_id=str(item_id))
-    await callback.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit_message(
+        callback.message,
         "📅 <b>Reschedule</b>\n\nSend the new date and time, e.g.:\n"
         "• <i>tomorrow 9am</i>\n"
         "• <i>2026-12-10 14:00</i>\n"
@@ -315,9 +311,10 @@ async def on_item_complete(callback: CallbackQuery) -> None:
             last_name=callback.from_user.last_name,
         )
         await svc.complete_item(user, item_id)
-    await callback.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit_message(
+        callback.message,
         "✅ Item marked as completed. Reminders for this item were cancelled.",
-        reply_markup=main_menu_keyboard(),
+        main_menu_keyboard(),
     )
     await callback.answer("Item completed!")
 
@@ -334,7 +331,8 @@ async def on_item_delete(callback: CallbackQuery, state: FSMContext) -> None:
         return
     await state.set_state(STATE_CONFIRM_DELETE)
     await state.update_data(item_id=str(item_id))
-    await callback.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit_message(
+        callback.message,
         "🗑️ <b>Delete this item?</b>\nThis cannot be undone and attached files will be removed.\n\n"
         "Send <b>YES</b> to confirm, or anything else to cancel.",
     )
@@ -361,15 +359,14 @@ async def on_item_reminders(callback: CallbackQuery) -> None:
         )
         item = await svc.get_owned_item_or_none(user, item_id)
         if not item:
-            await callback.message.edit_text("❗ Item not found.")  # type: ignore[union-attr]
+            await safe_edit_message(callback.message, "❗ Item not found.")
             await callback.answer()
             return
-        has_pending = any(
-            r.status.value == "pending" for r in item.reminders
-        )
-    await callback.message.edit_text(  # type: ignore[union-attr]
+        has_pending = any(r.status.value == "pending" for r in item.reminders)
+    await safe_edit_message(
+        callback.message,
         "🔔 <b>Reminders</b>\n\nManage notifications for this item.",
-        reply_markup=item_reminder_keyboard(item_id, has_pending),
+        item_reminder_keyboard(item_id, has_pending),
     )
     await callback.answer()
 
@@ -377,9 +374,7 @@ async def on_item_reminders(callback: CallbackQuery) -> None:
 # ---------------------------------------------------------- item:back:date
 @router.callback_query(F.data == CB_ITEM_BACK_DATE or F.data.startswith(f"{CB_ITEM_BACK_DATE}|"))
 async def on_item_back_date(callback: CallbackQuery) -> None:
-    await callback.message.edit_text(  # type: ignore[union-attr]
-        "🔙 Back to main menu.", reply_markup=main_menu_keyboard()
-    )
+    await safe_edit_message(callback.message, "🔙 Back to main menu.", main_menu_keyboard())
     await callback.answer()
 
 

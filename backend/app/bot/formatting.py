@@ -205,31 +205,36 @@ def attachments_list_text(count: int) -> str:
 
 PRODUCT_NAME = "ChronoMate"
 
+WELCOME_TAGLINE = "PLAN • FOCUS • ACHIEVE"
+
+# Exact premium welcome caption (see /start).
+WELCOME_CAPTION = (
+    "✨ Welcome to ChronoMate!\n\n"
+    "Your personal productivity companion.\n\n"
+    "Plan your schedule, protect your focus, organize your study materials, "
+    "and track your achievements — all directly inside Telegram.\n\n"
+    "Choose where you want to start:"
+)
+
 CATEGORY_TITLES: dict[str, str] = {
-    "plan": "Plan Center",
-    "focus": "Focus Center",
-    "achieve": "Achievement Center",
-    "library": "Your Library",
-    "settings": "Settings & Support",
-    "help": "Help",
-    "main": "Home",
+    "plan": "📅 PLAN CENTER",
+    "focus": "🎯 FOCUS CENTER",
+    "achieve": "📈 ACHIEVEMENT CENTER",
+    "library": "📚 YOUR LIBRARY",
+    "settings": "⚙️ SETTINGS & SUPPORT",
+    "help": "❓ HELP",
+    "main": "🏠 HOME",
 }
 
 CATEGORY_DESCRIPTIONS: dict[str, str] = {
-    "plan": "Organize your schedule, tasks, assignments, and deadlines.",
-    "focus": "Protect your attention and build consistent study habits.",
-    "achieve": "Understand your progress and celebrate completed work.",
-    "library": "Keep your study materials, files, notes, and documents organized.",
-    "settings": "Personalize your ChronoMate workspace and get help when you need it.",
+    "plan": "Your personal command center for schedules, tasks, assignments, and deadlines.",
+    "focus": "Protect your attention and build productive habits.",
+    "achieve": "Track your progress and understand your productivity.",
+    "library": "Organize your study materials and personal resources.",
+    "settings": "Manage your profile, notifications, language, appearance, backups, and help.",
     "help": "Answers and shortcuts for using ChronoMate in Telegram.",
     "main": "Your ChronoMate workspace, organized around five categories.",
 }
-
-
-def _category_line(name: str) -> str:
-    title = escape(CATEGORY_TITLES.get(name, name.title()))
-    description = escape(CATEGORY_DESCRIPTIONS.get(name, ""))
-    return f"<b>{title}</b> — {description}"
 
 
 def welcome_text(
@@ -238,29 +243,19 @@ def welcome_text(
     app_configured: bool = False,
     onboarding: bool = False,
 ) -> str:
-    """Short branded welcome that explains the Telegram categories."""
-    greeting = f"Hi {escape(first_name.strip())} — " if first_name and first_name.strip() else ""
-    lines = [
-        f"<b>{PRODUCT_NAME}</b>",
-        f"{greeting}Plan your day, protect your focus, and see what you achieved.",
-        "",
-        *[_category_line(name) for name in ("plan", "focus", "achieve", "library", "settings")],
-        "",
-        "Choose a category below. Every action works right here in chat.",
-    ]
-    if app_configured:
-        lines.append("Prefer the full workspace? Open ChronoMate below.")
-    if onboarding:
-        lines.append("You can finish setup in the app whenever you're ready.")
-    return "\n".join(lines)
+    """Premium branded welcome caption (parameters kept for backwards compatibility)."""
+    return WELCOME_CAPTION
 
 
-def category_card_text(name: str) -> str:
-    """Branded card header shown above a category's real action keyboard."""
+def category_card_text(name: str, extra: str | None = None) -> str:
+    """Branded card header + optional dynamic info above a category keyboard."""
     key = name if name in CATEGORY_TITLES else "help"
     title = escape(CATEGORY_TITLES[key])
     description = escape(CATEGORY_DESCRIPTIONS[key])
-    return f"<b>{PRODUCT_NAME} · {title}</b>\n{description}\n\nChoose an action below."
+    blocks = [f"<b>{title}</b>", description]
+    if extra:
+        blocks.append(extra.strip())
+    return "\n\n".join(blocks)
 
 
 def help_text() -> str:
@@ -270,7 +265,7 @@ def help_text() -> str:
         "/today — today's schedule\n"
         "/date YYYY-MM-DD — open a date\n"
         "/new &lt;text&gt; — quick capture "
-        "(e.g. <i>\"CS301 Lab due Friday 5pm\"</i>)\n"
+        '(e.g. <i>"CS301 Lab due Friday 5pm"</i>)\n'
         "/items — tasks and assignments\n"
         "/deadlines — deadline warnings\n"
         "/courses — courses and grades\n"
@@ -302,6 +297,8 @@ __all__ = [
     "onboarding_status_text",
     "help_text",
     "PRODUCT_NAME",
+    "WELCOME_CAPTION",
+    "WELCOME_TAGLINE",
     "CATEGORY_TITLES",
     "CATEGORY_DESCRIPTIONS",
     "welcome_text",

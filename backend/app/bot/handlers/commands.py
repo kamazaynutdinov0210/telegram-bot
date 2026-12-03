@@ -62,12 +62,14 @@ async def cmd_start(message: Message) -> None:
 
 @router.message(Command("menu"))
 async def cmd_menu(message: Message) -> None:
-    await message.answer(
-        welcome_text(
+    await send_visual_message(
+        message,
+        "welcome",
+        caption=welcome_text(
             message.from_user.first_name if message.from_user else None,
             app_configured=mini_app_url() is not None,
         ),
-        reply_markup=home_keyboard(),
+        keyboard=home_keyboard(),
     )
 
 
@@ -196,7 +198,8 @@ async def _process_quick_add(
     await message.answer(
         f"✅ Parsed ({confidence:.0%} confidence): <b>{item.title}</b>\n"
         f"Type: {item.item_type.value}  •  Priority: {item.priority.value}\n"
-        f"{starts} {due}".strip() + "\n\nCreate this item?",
+        f"{starts} {due}".strip()
+        + "\n\nCreate this item?",
         reply_markup=quick_add_confirm_keyboard(item.title),
     )
 

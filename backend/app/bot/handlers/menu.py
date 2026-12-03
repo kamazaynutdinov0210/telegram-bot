@@ -15,7 +15,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot.dispatcher import dp
-from app.bot.formatting import help_text
+from app.bot.formatting import help_text, welcome_text
 from app.bot.keyboards import (
     CB_DATE_NEXT,
     CB_DATE_PREV,
@@ -24,10 +24,12 @@ from app.bot.keyboards import (
     CB_SETTINGS,
     CB_SETTINGS_GCAL,
     CB_SETTINGS_TZ,
+    category_keyboard,
+    home_keyboard,
     main_menu_keyboard,
 )
 from app.bot.service import BotService
-from app.bot.ui import show_visual_card
+from app.bot.ui import safe_edit, safe_edit_message, show_visual_card
 from app.core.config import get_settings
 from app.core.security import create_access_token
 from app.db.session import AsyncSessionLocal
@@ -57,25 +59,24 @@ async def _show_date(callback: CallbackQuery, target: date) -> None:
         svc = BotService(db, settings)
         user = await _get_or_create_user(svc, tg)
         text, kb = await svc.get_date_detail_text(user, target)
-    await callback.message.edit_text(text, reply_markup=kb)  # type: ignore[union-attr]
-    await callback.answer()
+    await safe_edit(callback, text, kb)
 
 
 # ---------------------------------------------------------------- main menu
 @router.callback_query(F.data == CB_MAIN_MENU)
 async def on_main_menu(callback: CallbackQuery) -> None:
+    """Main menu → restore the original branded welcome message."""
     await show_visual_card(
         callback,
         "welcome",
-        caption="🏠 <b>ChronoMate main menu</b>\n\nWhat would you like to do?",
-        keyboard=main_menu_keyboard(),
+        caption=welcome_text(),
+        keyboard=home_keyboard(),
     )
 
 
 @router.callback_query(F.data == "menu:help")
 async def on_help(callback: CallbackQuery) -> None:
-    await callback.message.edit_text(help_text(), reply_markup=main_menu_keyboard())  # type: ignore[union-attr]
-    await callback.answer()
+    await safe_edit(callback, help_text(), main_menu_keyboard())
 
 
 # ------------------------------------------------------------ date shortcuts
@@ -132,8 +133,7 @@ async def on_items(callback: CallbackQuery) -> None:
                 + (f" — {when:%d %b %H:%M}" if when else "")
             )
         text = "\n".join(lines)
-    await callback.message.edit_text(text, reply_markup=main_menu_keyboard())  # type: ignore[union-attr]
-    await callback.answer()
+    await safe_edit(callback, text, main_menu_keyboard())
 
 
 @router.callback_query(F.data == "menu:files")
@@ -147,14 +147,13 @@ async def on_files(callback: CallbackQuery) -> None:
         user = await _get_or_create_user(svc, tg)
         files = await svc.attachments.list_all_for_user(user)
     if not files:
-        text = "📎 No attached files yet. Send a document to the bot to attach it to an item."
+        text = "📁 <b>MY FILES</b>\n\nNo attached files yet. Send a document or use 📎 Upload File."
     else:
-        lines = [f"📎 <b>Your files ({len(files)})</b>"]
+        lines = [f"📁 <b>MY FILES ({len(files)})</b>"]
         for att in files[:20]:
             lines.append(f"• {escape(att.display_name)} — {att.size_bytes / 1024:.1f} KB")
         text = "\n".join(lines)
-    await callback.message.edit_text(text, reply_markup=main_menu_keyboard())  # type: ignore[union-attr]
-    await callback.answer()
+    await safe_edit(callback, text, category_keyboard("library"))
 
 
 # ------------------------------------------------------------------ settings
@@ -166,9 +165,10 @@ async def on_settings(callback: CallbackQuery) -> None:
 @router.callback_query(F.data == CB_SETTINGS_TZ)
 async def on_set_timezone(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(STATE_SETTING_TZ)
-    await callback.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit_message(
+        callback.message,
         "🌐 Send me an IANA timezone name, e.g. <code>Asia/Singapore</code>, "
-        "<code>America/New_York</code>, or <code>UTC</code>."
+        "<code>America/New_York</code>, or <code>UTC</code>.",
     )
     await callback.answer()
 
@@ -235,12 +235,12 @@ async def on_google_connect(callback: CallbackQuery) -> None:
     kb = InlineKeyboardBuilder()
     kb.button(text="🔗 Connect Google Calendar", url=auth_url)
     kb.adjust(1)
-    await callback.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit(
+        callback,
         "📅 Tap below to authorize Google Calendar, then come back to the bot.\n\n"
         "The redirect needs a public HTTPS URL (GOOGLE_REDIRECT_URI).",
-        reply_markup=kb.as_markup(),
+        kb.as_markup(),
     )
-    await callback.answer()
 
 
 dp.include_router(router)

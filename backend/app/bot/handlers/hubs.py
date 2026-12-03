@@ -15,6 +15,7 @@ from aiogram.types import CallbackQuery, Message
 
 from app.bot.dispatcher import dp
 from app.bot.formatting import (
+    category_card_text,
     focus_session_text,
     focus_settings_text,
     help_text,
@@ -31,14 +32,17 @@ from app.bot.handlers.review import review_text
 from app.bot.handlers.search import search_text
 from app.bot.keyboards import (
     CB_HUB_ACHIEVE,
+    CB_HUB_ACHIEVEMENTS,
     CB_HUB_ADD_ASSIGNMENT,
     CB_HUB_ADD_EVENT,
     CB_HUB_ADD_TASK,
+    CB_HUB_ALL_TASKS,
     CB_HUB_BACKUP,
     CB_HUB_CALENDAR,
     CB_HUB_COMPLETED,
     CB_HUB_COURSES,
     CB_HUB_DEADLINES,
+    CB_HUB_DOCUMENTS,
     CB_HUB_FILES,
     CB_HUB_FOCUS,
     CB_HUB_FOCUS_HISTORY,
@@ -48,10 +52,12 @@ from app.bot.keyboards import (
     CB_HUB_HABITS,
     CB_HUB_HELP,
     CB_HUB_INSIGHTS,
+    CB_HUB_LANGUAGE,
     CB_HUB_LIBRARY,
     CB_HUB_MAIN,
     CB_HUB_NOTES,
     CB_HUB_NOTIFICATIONS,
+    CB_HUB_OPEN_APP,
     CB_HUB_PERSONALIZATION,
     CB_HUB_PLAN,
     CB_HUB_PROFILE,
@@ -63,14 +69,17 @@ from app.bot.keyboards import (
     CB_HUB_SEARCH,
     CB_HUB_SETTINGS,
     CB_HUB_SUPPORT,
+    CB_HUB_TIMER,
     CB_HUB_UPLOAD,
+    CB_NOTIF_TOGGLE,
+    CB_SET_LANGUAGE,
     HUB_CARD_CALLBACKS,
     category_keyboard,
     home_keyboard,
     mini_app_url,
 )
 from app.bot.service import BotService
-from app.bot.ui import show_visual_card
+from app.bot.ui import safe_edit, show_visual_card
 from app.core.config import get_settings
 from app.db.session import AsyncSessionLocal
 from app.models.calendar_item import ItemType
@@ -114,49 +123,35 @@ HANDLED_HUB_CALLBACKS = frozenset(
         CB_HUB_UPLOAD,
         CB_HUB_FOCUS_HISTORY,
         CB_HUB_PROGRESS,
+        # premium redesign additions
+        CB_HUB_ALL_TASKS,
+        CB_HUB_TIMER,
+        CB_HUB_ACHIEVEMENTS,
+        CB_HUB_DOCUMENTS,
+        CB_HUB_LANGUAGE,
+        CB_HUB_OPEN_APP,
     }
 )
 
 
 async def _safe_edit(callback: CallbackQuery, text: str, reply_markup=None) -> None:
     """Edit a message safely whether it's text or media; tolerate stale presses."""
-    msg = callback.message
-    # 1) text message
-    try:
-        await msg.edit_text(text, reply_markup=reply_markup)  # type: ignore[union-attr]
-        await callback.answer()
-        return
-    except Exception:  # noqa: BLE001 - media message / changed / deleted
-        pass
-    # 2) media message: edit caption instead of text
-    edit_caption = getattr(msg, "edit_caption", None)
-    if edit_caption is not None:
-        try:
-            await edit_caption(text, reply_markup=reply_markup, parse_mode="HTML")
-            await callback.answer()
-            return
-        except Exception:  # noqa: BLE001
-            pass
-    # 3) last resort: send a new message and clear the stale keyboard
-    try:
-        clear = getattr(msg, "edit_reply_markup", None)
-        if clear is not None:
-            try:
-                await clear(reply_markup=None)
-            except Exception:  # noqa: BLE001
-                pass
-        await msg.answer(text, reply_markup=reply_markup)  # type: ignore[union-attr]
-    except Exception:  # noqa: BLE001
-        pass
-    await callback.answer()
+    await safe_edit(callback, text, reply_markup)
 
 
 async def _show_card(callback: CallbackQuery, name: str) -> None:
-    """Render a premium visual category card (real image + keyboard)."""
+    """Render a premium visual category card (real image + keyboard + live data)."""
     if not callback.from_user:
         await callback.answer()
         return
-    await show_visual_card(callback, name)
+    extra = await _category_dynamic_info(name, callback.from_user)
+    caption = category_card_text(name, extra=extra)
+    await show_visual_card(
+        callback,
+        name,
+        caption=caption,
+        keyboard=category_keyboard(name),
+    )
 
 
 def _user_fields(tg) -> dict[str, str | None]:
@@ -166,6 +161,145 @@ def _user_fields(tg) -> dict[str, str | None]:
         "first_name": getattr(tg, "first_name", None),
         "last_name": getattr(tg, "last_name", None),
     }
+
+
+def _reminders_enabled(user) -> bool:
+    prefs = getattr(user, "notification_prefs", None) or {}
+    if isinstance(prefs, dict):
+        return bool(prefs.get("reminders_enabled", True))
+    return True
+
+
+def _notifications_keyboard(reminders_enabled: bool):
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    kb = InlineKeyboardBuilder()
+    kb.button(
+        text=("🔕 Disable reminders" if reminders_enabled else "🔔 Enable reminders"),
+        callback_data=CB_NOTIF_TOGGLE,
+    )
+    kb.button(text="⬅️ Main Menu", callback_data=CB_HUB_MAIN)
+    kb.adjust(1, 1)
+    return kb.as_markup()
+
+
+def _as_utc(dt):
+    from datetime import UTC, datetime
+
+    if dt is None:
+        return None
+    if isinstance(dt, datetime):
+        return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+    return dt
+
+
+async def _category_dynamic_info(name: str, tg) -> str | None:
+    """Compact live summary appended to a category card.
+
+    Always resilient: any backend hiccup renders the base card unchanged.
+    """
+    if name not in ("plan", "focus", "achieve"):
+        return None
+    try:
+        async with AsyncSessionLocal() as db:
+            svc = BotService(db, settings)
+            user = await svc.get_or_create_user(**_user_fields(tg))
+            if name == "plan":
+                return await _plan_dynamic_info(svc, user)
+            if name == "focus":
+                return await _focus_dynamic_info(svc, user)
+            if name == "achieve":
+                return await _achieve_dynamic_info(svc, user)
+    except Exception:  # noqa: BLE001 - never block category rendering on data errors
+        import logging
+
+        logging.getLogger("chronomate.bot").exception("category dynamic info failed for %s", name)
+    return None
+
+
+async def _plan_dynamic_info(svc: BotService, user) -> str:
+    from datetime import UTC, date, datetime
+
+    from app.models.calendar_item import ItemStatus
+
+    today = date.today()
+    now = datetime.now(UTC)
+    items = await svc.calendar.repo.list_items(user.id, limit=1000)
+    try:
+        detail = await svc.calendar.get_date_detail(user, today)
+        todays_events = len(detail.items)
+    except Exception:  # noqa: BLE001
+        todays_events = sum(
+            1
+            for i in items
+            if (_as_utc(i.start_at) and _as_utc(i.start_at).date() == today)
+            or (_as_utc(i.due_at) and _as_utc(i.due_at).date() == today)
+        )
+    active = sum(1 for i in items if i.status in (ItemStatus.PENDING, ItemStatus.IN_PROGRESS))
+    upcoming_deadlines = sum(
+        1
+        for i in items
+        if _as_utc(i.due_at)
+        and _as_utc(i.due_at) >= now
+        and i.status not in (ItemStatus.COMPLETED, ItemStatus.CANCELLED)
+    )
+    completed = sum(1 for i in items if i.status == ItemStatus.COMPLETED)
+    return (
+        "📊 <b>Right now</b>\n"
+        f"• Today's events: <b>{todays_events}</b>\n"
+        f"• Active tasks: <b>{active}</b>\n"
+        f"• Upcoming deadlines: <b>{upcoming_deadlines}</b>\n"
+        f"• Completed tasks: <b>{completed}</b>"
+    )
+
+
+async def _focus_dynamic_info(svc: BotService, user) -> str:
+    from datetime import UTC, datetime
+
+    from app.models.focus_session import FocusStatus
+
+    active = await svc.focus_active(user)
+    history = await svc.focus_history(user)
+    habits = await svc.list_habits(user)
+
+    today = datetime.now(UTC).date()
+    focused_seconds = 0
+    for s in history:
+        started = _as_utc(getattr(s, "started_at", None))
+        if started and started.date() == today:
+            focused_seconds += getattr(s, "elapsed_seconds", 0) or 0
+    if active is not None:
+        focused_seconds += getattr(active, "elapsed_seconds", 0) or 0
+    daily_minutes = focused_seconds // 60
+
+    if active is not None:
+        status = "⏸️ Paused" if active.status.value == "paused" else "🎯 Active"
+    else:
+        status = "💤 No active session"
+
+    completed_sessions = sum(
+        1 for s in history if getattr(s, "status", None) == FocusStatus.COMPLETED
+    )
+    return (
+        "📊 <b>Focus status</b>\n"
+        f"• Session status: <b>{status}</b>\n"
+        f"• Today's focus: <b>{daily_minutes} min</b>\n"
+        f"• Current habits: <b>{len(habits)}</b>\n"
+        f"• Completed sessions: <b>{completed_sessions}</b>"
+    )
+
+
+async def _achieve_dynamic_info(svc: BotService, user) -> str:
+    summary = await svc.insights_summary(user)
+    return (
+        "📊 <b>This week</b>\n"
+        f"• Tasks completed: <b>{summary.completed_this_week}</b>\n"
+        f"• Weekly productivity: <b>{summary.focus_minutes_this_week} min</b>\n"
+        f"• Focus statistics: <b>{summary.focus_minutes_this_week} min focused</b>\n"
+        f"• Habit completion: <b>{summary.habit_completions}</b> check-ins\n"
+        f"• Planned blocks: <b>{summary.planned_blocks}</b>\n"
+        f"• Overdue: <b>{summary.overdue_count}</b>"
+    )
 
 
 # ------------------------------------------------------------------ cards
@@ -180,6 +314,35 @@ async def on_hub_main(callback: CallbackQuery) -> None:
         "welcome",
         caption=welcome_text(tg.first_name, app_configured=mini_app_url() is not None),
         keyboard=home_keyboard(),
+    )
+
+
+@router.callback_query(F.data == CB_HUB_OPEN_APP)
+async def on_hub_open_app(callback: CallbackQuery) -> None:
+    """🚀 Open ChronoMate fallback when no HTTPS Mini App URL is configured.
+
+    The full web/Mini App experience is unchanged; this callback simply keeps
+    the button working in chat when ``TELEGRAM_MINI_APP_URL`` isn't set.
+    """
+    if not callback.from_user:
+        await callback.answer()
+        return
+    url = mini_app_url()
+    if url:
+        # Should normally be a web_app button; still safe to inform.
+        await _safe_edit(
+            callback,
+            "🚀 <b>Open ChronoMate</b>\n\nTap the button below to open ChronoMate inside Telegram.",
+            home_keyboard(),
+        )
+        return
+    await _safe_edit(
+        callback,
+        "🚀 <b>OPEN CHRONOMATE</b>\n\n"
+        "The full ChronoMate workspace app isn't configured on this server yet "
+        "(no public HTTPS URL).\n\n"
+        "Everything still works right here in chat — pick a category below.",
+        home_keyboard(),
     )
 
 
@@ -295,7 +458,57 @@ async def on_hub_insights(callback: CallbackQuery) -> None:
         svc = BotService(db, settings)
         user = await svc.get_or_create_user(**_user_fields(tg))
         summary = await svc.insights_summary(user)
-    await _safe_edit(callback, insights_text(summary), home_keyboard())
+    await _safe_edit(callback, insights_text(summary), category_keyboard("achieve"))
+
+
+@router.callback_query(F.data == CB_HUB_ALL_TASKS)
+async def on_hub_all_tasks(callback: CallbackQuery) -> None:
+    """List every task the user has (all statuses), most recent first."""
+    from html import escape
+
+    from app.models.calendar_item import ItemType
+
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        tasks = await svc.calendar.repo.list_items(user.id, item_type=ItemType.TASK, limit=50)
+        if not tasks:
+            tasks = await svc.calendar.repo.list_items(user.id, limit=50)
+    lines = ["📋 <b>ALL TASKS</b>", ""]
+    if not tasks:
+        lines.append("No tasks yet. Use ➕ Add Task or /new to create one.")
+    for item in tasks[:30]:
+        when = item.due_at or item.start_at
+        stamp = f" — {when:%d %b %H:%M}" if when else ""
+        mark = "✅" if item.status.value == "completed" else "⏳"
+        lines.append(f"{mark} <b>{escape(item.title)}</b>{stamp}")
+    await _safe_edit(callback, "\n".join(lines), category_keyboard("plan"))
+
+
+@router.callback_query(F.data == CB_HUB_TIMER)
+async def on_hub_timer(callback: CallbackQuery) -> None:
+    """⏱ Timer — show the live focus timer + controls, or prompt to start."""
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        session = await svc.focus_active(user)
+    if session is None:
+        await _safe_edit(
+            callback,
+            "⏱ <b>TIMER</b>\n\nNo focus session is running.\n"
+            "Press ▶️ Start Focus to begin a Pomodoro session.",
+            category_keyboard("focus"),
+        )
+        return
+    await _safe_edit(callback, focus_session_text(session), category_keyboard("focus"))
 
 
 @router.callback_query(F.data == CB_HUB_PROGRESS)
@@ -309,6 +522,58 @@ async def on_hub_progress(callback: CallbackQuery) -> None:
         user = await svc.get_or_create_user(**_user_fields(tg))
         summary = await svc.insights_summary(user)
     await _safe_edit(callback, insights_text(summary), category_keyboard("achieve"))
+
+
+@router.callback_query(F.data == CB_HUB_ACHIEVEMENTS)
+async def on_hub_achievements(callback: CallbackQuery) -> None:
+    """🏆 Achievements — milestones derived from real user statistics."""
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        summary = await svc.insights_summary(user)
+        from app.models.calendar_item import ItemStatus
+
+        completed_items = await svc.calendar.repo.list_items(
+            user.id, status=ItemStatus.COMPLETED, limit=10000
+        )
+        history = await svc.focus_history(user)
+        habits = await svc.list_habits(user)
+    total_completed = len(completed_items)
+    focus_sessions = len(history)
+    habits_count = len(habits)
+
+    milestones: list[tuple[bool, str]] = [
+        (total_completed >= 1, "🎉 First task completed"),
+        (total_completed >= 10, "✅ 10 tasks completed"),
+        (total_completed >= 50, "🏆 50 tasks completed"),
+        (total_completed >= 100, "💎 100 tasks completed"),
+        (summary.focus_minutes_this_week >= 60, "⏱ 1 hour focused this week"),
+        (focus_sessions >= 1, "🎯 First focus session"),
+        (focus_sessions >= 10, "🔥 10 focus sessions"),
+        (summary.habit_completions >= 1, "🌱 First habit check-in"),
+        (habits_count >= 1, "🌿 Habit tracking started"),
+        (summary.completed_this_week >= 1, "📈 Productive week"),
+    ]
+    unlocked = [label for ok, label in milestones if ok]
+    lines = [
+        "🏆 <b>ACHIEVEMENTS</b>",
+        "",
+        f"Tasks completed: <b>{total_completed}</b>",
+        f"Focus sessions: <b>{focus_sessions}</b>",
+        f"Focused this week: <b>{summary.focus_minutes_this_week} min</b>",
+        f"Habit check-ins this week: <b>{summary.habit_completions}</b>",
+        "",
+        "<b>Milestones</b>",
+    ]
+    if unlocked:
+        lines.extend(f"• {m}" for m in unlocked)
+    else:
+        lines.append("• Complete your first task to unlock milestones!")
+    await _safe_edit(callback, "\n".join(lines), category_keyboard("achieve"))
 
 
 @router.callback_query(F.data == CB_HUB_REVIEW)
@@ -437,9 +702,7 @@ async def on_hub_focus_history(callback: CallbackQuery) -> None:
     for session in sessions[:15]:
         started = session.started_at.strftime("%d %b %H:%M") if session.started_at else "—"
         minutes = session.elapsed_seconds // 60
-        lines.append(
-            f"• {started} — {minutes}m focused, {session.status.value}"
-        )
+        lines.append(f"• {started} — {minutes}m focused, {session.status.value}")
     await _safe_edit(callback, "\n".join(lines), category_keyboard("focus"))
 
 
@@ -471,6 +734,28 @@ async def on_hub_files(callback: CallbackQuery) -> None:
         lines.append("No files yet. Send a document to attach it.")
     for att in files[:20]:
         lines.append(f"• {att.display_name}")
+    await _safe_edit(callback, "\n".join(lines), category_keyboard("library"))
+
+
+@router.callback_query(F.data == CB_HUB_DOCUMENTS)
+async def on_hub_documents(callback: CallbackQuery) -> None:
+    """📚 Documents — list saved documents (non-image files)."""
+    from html import escape
+
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        files = await svc.attachments.list_all_for_user(user)
+    docs = [a for a in files if not (a.mime_type or "").startswith("image/")]
+    lines = ["📚 <b>DOCUMENTS</b>", ""]
+    if not docs:
+        lines.append("No documents yet. Send a file or use 📎 Upload File.")
+    for att in docs[:20]:
+        lines.append(f"• {escape(att.display_name)} — {att.size_bytes / 1024:.1f} KB")
     await _safe_edit(callback, "\n".join(lines), category_keyboard("library"))
 
 
@@ -537,11 +822,15 @@ async def on_hub_profile(callback: CallbackQuery) -> None:
     async with AsyncSessionLocal() as db:
         svc = BotService(db, settings)
         user = await svc.get_or_create_user(**_user_fields(tg))
+    from html import escape
+
+    name = escape(tg.first_name or tg.username or "—")
     text = (
-        "👤 <b>Profile</b>\n\n"
-        f"Name: {tg.first_name or tg.username or '—'}\n"
-        f"Timezone: {user.timezone or 'UTC'}\n"
-        f"Notifications enabled: {user.notifications_enabled}"
+        "👤 <b>MY PROFILE</b>\n\n"
+        f"Name: <b>{name}</b>\n"
+        f"Timezone: {escape(user.timezone or 'UTC')}\n"
+        f"Language: {escape(user.language or 'en')}\n"
+        f"Notifications enabled: {'Yes' if _reminders_enabled(user) else 'No'}"
     )
     await _safe_edit(callback, text, category_keyboard("settings"))
 
@@ -556,12 +845,97 @@ async def on_hub_notifications(callback: CallbackQuery) -> None:
         svc = BotService(db, settings)
         user = await svc.get_or_create_user(**_user_fields(tg))
         notifications = await svc.list_notifications(user)
-    lines = ["🔔 <b>Notifications</b>"]
+        reminders_enabled = _reminders_enabled(user)
+    lines = ["🔔 <b>NOTIFICATIONS</b>", ""]
+    lines.append(f"Reminders enabled: <b>{'Yes' if reminders_enabled else 'No'}</b>")
+    lines.append("")
+    lines.append("<b>Recent notifications</b>")
     if not notifications.items:
         lines.append("No notification history yet.")
-    for item in notifications.items[:20]:
+    for item in notifications.items[:15]:
         lines.append(f"• {item.item_title} — reminded {item.remind_at:%d %b %H:%M}")
-    await _safe_edit(callback, "\n".join(lines), category_keyboard("settings"))
+    await _safe_edit(callback, "\n".join(lines), _notifications_keyboard(reminders_enabled))
+
+
+# Supported UI languages (persisted on the user record).
+SUPPORTED_LANGUAGES: tuple[tuple[str, str], ...] = (
+    ("en", "English 🇬🇧"),
+    ("es", "Español 🇪🇸"),
+    ("fr", "Français 🇫🇷"),
+    ("de", "Deutsch 🇩🇪"),
+    ("ru", "Русский 🇷🇺"),
+    ("ar", "العربية 🇸🇦"),
+    ("zh", "中文 🇨🇳"),
+    ("hi", "हिन्दी 🇮🇳"),
+)
+_SUPPORTED_LANG_CODES = frozenset(code for code, _ in SUPPORTED_LANGUAGES)
+
+
+@router.callback_query(F.data == CB_HUB_LANGUAGE)
+async def on_hub_language(callback: CallbackQuery) -> None:
+    """🌐 Language — show current language + pick another (persisted)."""
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        current = (user.language or "en").lower()
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    kb = InlineKeyboardBuilder()
+    for code, label in SUPPORTED_LANGUAGES:
+        mark = "✅ " if code == current else ""
+        kb.button(text=f"{mark}{label}", callback_data=f"{CB_SET_LANGUAGE}|{code}")
+    kb.button(text="⬅️ Main Menu", callback_data=CB_HUB_MAIN)
+    kb.adjust(2, 2, 2, 2, 1)
+    current_label = dict(SUPPORTED_LANGUAGES).get(current, current)
+    await _safe_edit(
+        callback,
+        "🌐 <b>LANGUAGE</b>\n\n"
+        f"Current language: <b>{current_label}</b>\n\n"
+        "Choose your preferred language.",
+        kb.as_markup(),
+    )
+
+
+@router.callback_query(F.data.startswith(f"{CB_SET_LANGUAGE}|"))
+async def on_set_language(callback: CallbackQuery) -> None:
+    """Persist a user's chosen language code."""
+    tg = callback.from_user
+    if not tg or not callback.data:
+        await callback.answer()
+        return
+    code = callback.data.split("|", 1)[1].strip().lower()
+    if code not in _SUPPORTED_LANG_CODES:
+        await callback.answer("❗ Unsupported language.", show_alert=True)
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        await svc.users.update_language(user, code)
+    # Re-render; updated current language is the confirmation.
+    await on_hub_language(callback)
+
+
+@router.callback_query(F.data == CB_NOTIF_TOGGLE)
+async def on_notif_toggle(callback: CallbackQuery) -> None:
+    """Toggle persisted reminder notifications for this user."""
+    tg = callback.from_user
+    if not tg:
+        await callback.answer()
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(**_user_fields(tg))
+        prefs = dict(getattr(user, "notification_prefs", None) or {})
+        new_state = not bool(prefs.get("reminders_enabled", True))
+        prefs["reminders_enabled"] = new_state
+        user.notification_prefs = prefs
+        await db.commit()
+    # Re-render notifications; the updated state is the confirmation.
+    await on_hub_notifications(callback)
 
 
 @router.callback_query(F.data == CB_HUB_PERSONALIZATION)

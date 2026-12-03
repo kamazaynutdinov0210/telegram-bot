@@ -26,8 +26,7 @@ def habits_text(habits) -> str:
     lines = ["🌱 <b>Today's habits</b>", ""]
     for habit in habits:
         lines.append(
-            f"• {escape(habit.name)} — {habit.today_count}/{habit.target_count} "
-            f"🔥{habit.streak}"
+            f"• {escape(habit.name)} — {habit.today_count}/{habit.target_count} 🔥{habit.streak}"
         )
     return "\n".join(lines)
 

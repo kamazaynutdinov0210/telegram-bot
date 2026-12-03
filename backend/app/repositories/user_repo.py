@@ -57,3 +57,9 @@ class UserRepository:
         await self.db.commit()
         await self.db.refresh(user)
         return user
+
+    async def update_language(self, user: User, language: str) -> User:
+        user.language = language
+        await self.db.commit()
+        await self.db.refresh(user)
+        return user

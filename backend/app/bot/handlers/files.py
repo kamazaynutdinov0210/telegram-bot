@@ -28,7 +28,7 @@ from app.models.user import User
 router = Router()
 settings = get_settings()
 
-FSM_ATTACHING = "attaching_file"   # state stores {"item_id": str}
+FSM_ATTACHING = "attaching_file"  # state stores {"item_id": str}
 FSM_RENAMING = "renaming_attachment"  # state stores {"attachment_id": str}
 
 

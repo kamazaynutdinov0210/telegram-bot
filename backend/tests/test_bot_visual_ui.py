@@ -30,7 +30,7 @@ def test_required_asset_exists_and_is_real(filename: str) -> None:
 
 
 def test_asset_path_resolves_known_and_falls_back() -> None:
-    assert asset_path("welcome").name == "chronomate_welcome.png"  # type: ignore[union-attr]
+    assert asset_path("welcome").name == "chronomate_welcome_premium.png"  # type: ignore[union-attr]
     assert asset_path("plan").name == "chronomate_plan.png"  # type: ignore[union-attr]
     assert asset_path("focus").name == "chronomate_focus.png"  # type: ignore[union-attr]
     assert asset_path("achieve").name == "chronomate_achieve.png"  # type: ignore[union-attr]
@@ -75,7 +75,7 @@ async def test_show_visual_card_edits_media_in_place() -> None:
     await show_visual_card(callback, "plan")
     msg.edit_media.assert_awaited_once()  # category image swapped, not text
     media = msg.edit_media.await_args.kwargs["media"]
-    assert getattr(media, "caption", "").find("Plan Center") >= 0
+    assert getattr(media, "caption", "").find("PLAN CENTER") >= 0
     assert msg.edit_media.await_args.kwargs["reply_markup"] is not None
     callback.answer.assert_awaited_once()
     msg.edit_text.assert_not_awaited()

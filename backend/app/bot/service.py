@@ -351,4 +351,5 @@ class BotService:
 def bot_service_from_session(db: AsyncSession, settings: Settings) -> BotService:
     return BotService(db=db, settings=settings)
 
+
 __all__ = ["BotService", "bot_service_from_session"]

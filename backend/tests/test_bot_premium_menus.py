@@ -80,7 +80,11 @@ def _callback(data: str, *, with_user: bool = True) -> SimpleNamespace:
 def test_home_keyboard_is_chat_first_and_webapp_is_optional(monkeypatch) -> None:
     monkeypatch.setattr(keyboards, "mini_app_url", lambda: None)
     buttons = _buttons(home_keyboard())
-    assert [button.callback_data for button in buttons] == list(HOME_CALLBACKS)
+    hub_buttons = [button.callback_data for button in buttons if button.callback_data]
+    # The 5 categories + a working 🚀 Open ChronoMate fallback (never a dead button).
+    assert hub_buttons[:5] == list(HOME_CALLBACKS)
+    assert hub_buttons[-1] == keyboards.CB_HUB_OPEN_APP
+    assert len(home_keyboard().inline_keyboard) == 4
     assert all(button.web_app is None for button in buttons)
     assert main_menu_keyboard().inline_keyboard == home_keyboard().inline_keyboard
 
@@ -92,6 +96,7 @@ def test_home_keyboard_is_chat_first_and_webapp_is_optional(monkeypatch) -> None
     assert len(app_buttons) == 1
     assert app_buttons[0].text == "🚀 Open ChronoMate"
     assert app_buttons[0].web_app.url == "https://app.example.com/chrono"
+    assert len(home_keyboard().inline_keyboard) == 4
 
 
 def test_category_keyboards_have_no_duplicate_or_dead_hub_actions() -> None:
@@ -113,18 +118,19 @@ def test_category_keyboards_have_no_duplicate_or_dead_hub_actions() -> None:
 
 def test_welcome_and_category_cards_are_branded_and_escaped() -> None:
     text = welcome_text("Ada <student>", app_configured=True, onboarding=True)
-    assert "<b>ChronoMate</b>" in text
-    assert "Hi Ada &lt;student&gt;" in text
+    assert "✨ Welcome to ChronoMate!" in text
+    assert "Your personal productivity companion." in text
+    assert "all directly inside Telegram." in text
+    assert "Choose where you want to start:" in text
     assert "Ada <student>" not in text
-    assert "Choose a category below" in text
-    assert "Open ChronoMate" in text
-    for name in ("plan", "focus", "achieve", "library", "settings"):
-        assert CATEGORY_DESCRIPTIONS[name] in text
 
     card = category_card_text("plan")
-    assert "<b>ChronoMate · Plan Center</b>" in card
+    assert "<b>📅 PLAN CENTER</b>" in card
     assert CATEGORY_DESCRIPTIONS["plan"] in card
-    assert "Choose an action below." in card
+
+    # dynamic info is appended when provided
+    card_with_info = category_card_text("plan", extra="📊 live")
+    assert "📊 live" in card_with_info
 
 
 @pytest.mark.parametrize("data", list(CARD_HANDLERS))
@@ -136,7 +142,8 @@ async def test_hub_callbacks_render_matching_card_and_keyboard(data: str) -> Non
 
     callback.answer.assert_awaited_once()
     call = callback.message.edit_text.await_args
-    assert call.args[0] == category_card_text(expected_name)
+    # base card always rendered; live dynamic info may be appended
+    assert call.args[0].startswith(category_card_text(expected_name))
     assert [button.callback_data for button in _buttons(call.kwargs["reply_markup"])] == [
         button.callback_data for button in _buttons(category_keyboard(expected_name))
     ]

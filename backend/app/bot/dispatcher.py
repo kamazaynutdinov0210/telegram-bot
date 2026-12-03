@@ -67,8 +67,12 @@ def create_bot() -> Bot:
 
 
 def create_dispatcher() -> Dispatcher:
-    """Create the aiogram Dispatcher with FSM storage."""
-    return Dispatcher(storage=build_storage())
+    """Create the aiogram Dispatcher with FSM storage + callback de-duplication."""
+    from app.bot.middleware import DeduplicateCallbackMiddleware
+
+    dispatcher = Dispatcher(storage=build_storage())
+    dispatcher.callback_query.middleware(DeduplicateCallbackMiddleware())
+    return dispatcher
 
 
 def __getattr__(name: str):
