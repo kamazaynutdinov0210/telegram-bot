@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     RATE_LIMIT_REQUESTS_PER_MINUTE: int = 240
     AUTH_RATE_LIMIT_PER_MINUTE: int = 20
     MAX_REQUEST_BODY_MB: int = 25
+    # Only trust X-Forwarded-For when running behind a trusted reverse proxy.
+    TRUST_PROXY_HEADERS: bool = False
 
     # Backup archives (separate from per-file upload limits)
     MAX_BACKUP_SIZE_MB: int = 100

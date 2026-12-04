@@ -7,10 +7,13 @@ by the polling entrypoint.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Header, HTTPException, Request, status
+import hmac
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 
 import app.bot.handlers  # noqa: F401 - registers all routers with dp
 from app.bot.dispatcher import bot, dp
+from app.core.config import Settings, get_settings
 
 router = APIRouter(prefix="/bot", tags=["bot"])
 
@@ -19,15 +22,20 @@ router = APIRouter(prefix="/bot", tags=["bot"])
 async def telegram_webhook(
     request: Request,
     x_telegram_bot_api_secret_token: str | None = Header(default=None),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:
     """Receive Telegram webhook updates and dispatch to aiogram handlers."""
-    # Optional secret token validation (set via setWebhook secret_token).
-    # Enforce when TELEGRAM_WEBHOOK_SECRET is configured.
-    from app.core.config import get_settings
-
-    settings = get_settings()
-    expected_secret = getattr(settings, "TELEGRAM_WEBHOOK_SECRET", "") or ""
-    if expected_secret and x_telegram_bot_api_secret_token != expected_secret:
+    expected_secret = settings.TELEGRAM_WEBHOOK_SECRET or ""
+    if not expected_secret:
+        # Fail closed in production; allow secret-less operation in local dev.
+        if settings.APP_ENV.lower() == "production":
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Webhook secret is not configured.",
+            )
+    elif not x_telegram_bot_api_secret_token or not hmac.compare_digest(
+        x_telegram_bot_api_secret_token, expected_secret
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid secret token.",
