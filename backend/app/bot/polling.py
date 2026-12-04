@@ -41,6 +41,7 @@ async def on_shutdown() -> None:
 
 
 async def main() -> None:
+    settings.validate_runtime()
     if not settings.TELEGRAM_BOT_TOKEN:
         logger.error("TELEGRAM_BOT_TOKEN is not set. Check your .env file.")
         return
