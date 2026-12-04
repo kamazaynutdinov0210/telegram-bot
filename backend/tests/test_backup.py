@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import io
+import json
+import uuid
+import zipfile
+
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 
 PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF"
@@ -95,3 +101,205 @@ async def test_restore_requires_valid_archive(client: AsyncClient) -> None:
         files={"file": ("bad.zip", b"not a zip", "application/zip")},
     )
     assert preview.status_code == 400
+
+
+def _manifest(**overrides) -> dict:
+    manifest = {
+        "format": "chronomate-backup",
+        "version": 1,
+        "exported_at": "2026-01-01T00:00:00+00:00",
+        "user": {},
+        "items": [],
+        "reminders": [],
+        "focus_sessions": [],
+    }
+    manifest.update(overrides)
+    return manifest
+
+
+def _archive(entries: list[tuple[str | object, bytes]]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries:
+            archive.writestr(name, payload)
+    return buffer.getvalue()
+
+
+def _service(db_session, settings):
+    from app.services.backup_service import BackupService
+
+    return BackupService(db_session, settings)
+
+
+def test_parse_rejects_path_traversal(db_session, test_settings) -> None:
+    content = _archive(
+        [
+            ("manifest.json", json.dumps(_manifest()).encode()),
+            ("../evil.bin", b"x"),
+        ]
+    )
+    with pytest.raises(HTTPException) as exc:
+        _service(db_session, test_settings)._parse_archive(content)
+    assert exc.value.status_code == 400
+
+
+def test_parse_rejects_absolute_path(db_session, test_settings) -> None:
+    content = _archive(
+        [
+            ("manifest.json", json.dumps(_manifest()).encode()),
+            ("/etc/passwd", b"x"),
+        ]
+    )
+    with pytest.raises(HTTPException) as exc:
+        _service(db_session, test_settings)._parse_archive(content)
+    assert exc.value.status_code == 400
+
+
+def test_parse_rejects_unexpected_entry(db_session, test_settings) -> None:
+    content = _archive(
+        [
+            ("manifest.json", json.dumps(_manifest()).encode()),
+            ("notes.txt", b"x"),
+        ]
+    )
+    with pytest.raises(HTTPException) as exc:
+        _service(db_session, test_settings)._parse_archive(content)
+    assert exc.value.status_code == 400
+
+
+def test_parse_rejects_directory_entry(db_session, test_settings) -> None:
+    content = _archive(
+        [
+            ("manifest.json", json.dumps(_manifest()).encode()),
+            ("attachments/", b""),
+        ]
+    )
+    with pytest.raises(HTTPException) as exc:
+        _service(db_session, test_settings)._parse_archive(content)
+    assert exc.value.status_code == 400
+
+
+def test_parse_rejects_symlink_entry(db_session, test_settings) -> None:
+    info = zipfile.ZipInfo("attachments/link.bin")
+    info.external_attr = 0o120777 << 16
+    content = _archive(
+        [
+            ("manifest.json", json.dumps(_manifest()).encode()),
+            (info, b"target"),
+        ]
+    )
+    with pytest.raises(HTTPException) as exc:
+        _service(db_session, test_settings)._parse_archive(content)
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.filterwarnings("ignore:Duplicate name")
+def test_parse_rejects_duplicate_entries(db_session, test_settings) -> None:
+    manifest = json.dumps(_manifest()).encode()
+    content = _archive([("manifest.json", manifest), ("manifest.json", manifest)])
+    with pytest.raises(HTTPException) as exc:
+        _service(db_session, test_settings)._parse_archive(content)
+    assert exc.value.status_code == 400
+
+
+def test_parse_rejects_too_many_entries(db_session, test_settings) -> None:
+    settings = test_settings.model_copy(update={"MAX_BACKUP_ENTRIES": 2})
+    content = _archive(
+        [
+            ("manifest.json", json.dumps(_manifest()).encode()),
+            ("attachments/a.bin", b"a"),
+            ("attachments/b.bin", b"b"),
+        ]
+    )
+    with pytest.raises(HTTPException) as exc:
+        _service(db_session, settings)._parse_archive(content)
+    assert exc.value.status_code == 413
+
+
+def test_parse_rejects_oversized_archive(db_session, test_settings) -> None:
+    settings = test_settings.model_copy(update={"MAX_BACKUP_SIZE_MB": 1})
+    content = _archive([("manifest.json", json.dumps(_manifest()).encode())])
+    content += b"x" * (1024 * 1024)
+    with pytest.raises(HTTPException) as exc:
+        _service(db_session, settings)._parse_archive(content)
+    assert exc.value.status_code == 413
+
+
+def test_parse_rejects_uncompressed_bomb(db_session, test_settings) -> None:
+    settings = test_settings.model_copy(
+        update={
+            "MAX_BACKUP_SIZE_MB": 10,
+            "MAX_BACKUP_UNCOMPRESSED_MB": 1,
+            "MAX_BACKUP_COMPRESSION_RATIO": 10_000,
+        }
+    )
+    content = _archive(
+        [
+            ("manifest.json", json.dumps(_manifest()).encode()),
+            ("attachments/bomb.bin", b"\x00" * (2 * 1024 * 1024)),
+        ]
+    )
+    with pytest.raises(HTTPException) as exc:
+        _service(db_session, settings)._parse_archive(content)
+    assert exc.value.status_code == 413
+
+
+def test_parse_rejects_high_compression_ratio(db_session, test_settings) -> None:
+    settings = test_settings.model_copy(
+        update={
+            "MAX_BACKUP_SIZE_MB": 10,
+            "MAX_BACKUP_UNCOMPRESSED_MB": 10,
+            "MAX_BACKUP_COMPRESSION_RATIO": 5,
+        }
+    )
+    content = _archive(
+        [
+            ("manifest.json", json.dumps(_manifest()).encode()),
+            ("attachments/bomb.bin", b"\x00" * (1024 * 1024)),
+        ]
+    )
+    with pytest.raises(HTTPException) as exc:
+        _service(db_session, settings)._parse_archive(content)
+    assert exc.value.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_restore_rejects_attachment_checksum_mismatch(client: AsyncClient) -> None:
+    headers = await _auth(client, 89004)
+    item_id = str(uuid.uuid4())
+    manifest = _manifest(
+        items=[
+            {
+                "id": item_id,
+                "title": "Tampered",
+                "attachments": [
+                    {
+                        "id": str(uuid.uuid4()),
+                        "display_name": "notes.pdf",
+                        "original_filename": "notes.pdf",
+                        "mime_type": "application/pdf",
+                        "file_extension": "pdf",
+                        "size_bytes": len(PDF),
+                        "sha256_checksum": "0" * 64,
+                        "purpose": "reference",
+                        "file": "attachments/tampered.bin",
+                    }
+                ],
+            }
+        ]
+    )
+    content = _archive(
+        [
+            ("manifest.json", json.dumps(manifest).encode()),
+            ("attachments/tampered.bin", PDF),
+        ]
+    )
+    response = await client.post(
+        "/api/v1/backup/restore/apply",
+        headers=headers,
+        files={"file": ("backup.zip", content, "application/zip")},
+        data={"strategy": "skip", "confirm": "true"},
+    )
+    assert response.status_code == 400
+    assert "checksum" in response.json()["detail"].lower()
+
