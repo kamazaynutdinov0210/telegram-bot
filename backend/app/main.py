@@ -3,13 +3,19 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.middleware import (
+    RateLimiter,
+    RequestContextMiddleware,
+    install_error_handlers,
+)
 from app.api.v1.router import api_router
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 
 
-def create_app() -> FastAPI:
-    settings = get_settings()
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
     settings.validate_runtime()
+    limiter = RateLimiter(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -24,6 +30,7 @@ def create_app() -> FastAPI:
                 await configure_bot_menu(bot, settings)
                 logging.getLogger("chronomate").info("Telegram bot menu configured (webhook mode).")
         yield
+        await limiter.close()
 
     app = FastAPI(
         title=settings.APP_NAME,
@@ -33,6 +40,8 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # CORS is added first so the request-context middleware wraps it (and adds
+    # request IDs / security headers to preflight responses too).
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
@@ -40,6 +49,12 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(
+        RequestContextMiddleware,
+        settings=settings,
+        limiter=limiter,
+    )
+    install_error_handlers(app)
 
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
     return app

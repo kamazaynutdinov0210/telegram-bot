@@ -60,6 +60,7 @@ def test_settings(tmp_path) -> Settings:
         DATABASE_URL="sqlite+aiosqlite:///:memory:",
         DATABASE_SYNC_URL="sqlite:///:memory:",
         FILE_STORAGE_ROOT=str(tmp_path / "uploads"),
+        RATE_LIMIT_ENABLED=False,
     )
 
 
@@ -85,7 +86,7 @@ async def client(
     db_session: AsyncSession,
     test_settings: Settings,
 ) -> AsyncGenerator[AsyncClient, None]:
-    app = create_app()
+    app = create_app(test_settings)
     app.dependency_overrides[get_db] = lambda: db_session
     app.dependency_overrides[get_settings] = lambda: test_settings
 
