@@ -110,7 +110,7 @@ async def restore_preview(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> RestorePreview:
-    content = await file.read(settings.max_file_size_bytes + 1)
+    content = await file.read(settings.max_backup_size_bytes + 1)
     return await _service(db, settings).preview_restore(current_user, content)
 
 
@@ -123,7 +123,7 @@ async def restore_apply(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, int]:
-    content = await file.read(settings.max_file_size_bytes + 1)
+    content = await file.read(settings.max_backup_size_bytes + 1)
     return await _service(db, settings).restore(
         current_user,
         content,

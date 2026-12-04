@@ -6,10 +6,12 @@ never silently overwrites data: explicit confirmation and a strategy are require
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import zipfile
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
@@ -31,6 +33,8 @@ from app.services.storage_service import PrivateFileStorage
 
 FORMAT = "chronomate-backup"
 VERSION = 1
+_MANIFEST_NAME = "manifest.json"
+_ATTACHMENTS_PREFIX = "attachments/"
 ITEM_FIELDS = [
     "title", "description", "item_type", "priority", "status", "start_at", "end_at",
     "due_at", "all_day", "timezone", "course_name", "location", "release_at",
@@ -155,6 +159,14 @@ class BackupService:
             for path, payload in files.items():
                 archive.writestr(path, payload)
         content = buffer.getvalue()
+        if len(content) > self.settings.max_backup_size_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=(
+                    "Backup would exceed the maximum archive size of "
+                    f"{self.settings.MAX_BACKUP_SIZE_MB} MB. Remove attachments and retry."
+                ),
+            )
 
         storage_key, checksum = self.storage.save_bytes(user.id, content)
         backup = Backup(
@@ -216,19 +228,133 @@ class BackupService:
 
     # ------------------------------------------------------------ restore
     @staticmethod
-    def _parse_archive(content: bytes) -> tuple[dict, dict[str, bytes]]:
+    def _validate_entry_name(name: str) -> None:
+        """Reject traversal, absolute paths, backslashes and unexpected entries."""
+        if not name or name.startswith("/") or "\\" in name or ":" in name:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Backup archive contains an unsafe path.",
+            )
+        parts = PurePosixPath(name).parts
+        if not parts or any(part in ("", ".", "..") for part in parts):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Backup archive contains an unsafe path.",
+            )
+        if name == _MANIFEST_NAME:
+            return
+        if not (
+            name.startswith(_ATTACHMENTS_PREFIX)
+            and len(parts) == 2
+            and parts[1]
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Backup archive contains an unsupported entry.",
+            )
+
+    def _parse_archive(self, content: bytes) -> tuple[dict, dict[str, bytes]]:
+        if len(content) > self.settings.max_backup_size_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=(
+                    "Backup archive exceeds the maximum of "
+                    f"{self.settings.MAX_BACKUP_SIZE_MB} MB."
+                ),
+            )
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
-                names = archive.namelist()
-                if "manifest.json" not in names:
+                infos = archive.infolist()
+                if len(infos) > self.settings.MAX_BACKUP_ENTRIES:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                        detail=(
+                            "Backup archive contains too many entries "
+                            f"(limit {self.settings.MAX_BACKUP_ENTRIES})."
+                        ),
+                    )
+
+                manifest_info: zipfile.ZipInfo | None = None
+                attachment_infos: dict[str, zipfile.ZipInfo] = {}
+                seen: set[str] = set()
+                total_uncompressed = 0
+
+                for info in infos:
+                    name = info.filename
+                    if name in seen:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Backup archive contains duplicate entries.",
+                        )
+                    seen.add(name)
+                    self._validate_entry_name(name)
+                    if info.is_dir():
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Backup archive contains directory entries.",
+                        )
+                    if info.flag_bits & 0x1:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Encrypted backup archives are not supported.",
+                        )
+                    # Symlinks are encoded in the high bits of external_attr.
+                    if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Backup archive contains a symlink.",
+                        )
+                    total_uncompressed += info.file_size
+                    if total_uncompressed > self.settings.max_backup_uncompressed_bytes:
+                        raise HTTPException(
+                            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                            detail=(
+                                "Backup archive expands beyond the maximum of "
+                                f"{self.settings.MAX_BACKUP_UNCOMPRESSED_MB} MB."
+                            ),
+                        )
+                    if name == _MANIFEST_NAME:
+                        manifest_info = info
+                    else:
+                        attachment_infos[name] = info
+
+                if manifest_info is None:
                     raise ValueError("manifest.json missing")
-                manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+
+                # Guard against decompression bombs even when sizes look small.
+                if content:
+                    ratio = total_uncompressed / len(content)
+                    if ratio > self.settings.MAX_BACKUP_COMPRESSION_RATIO:
+                        raise HTTPException(
+                            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                            detail="Backup archive compression ratio is unsafe.",
+                        )
+                for info in attachment_infos.values():
+                    if (
+                        info.compress_size > 0
+                        and info.file_size / info.compress_size
+                        > self.settings.MAX_BACKUP_COMPRESSION_RATIO
+                    ):
+                        raise HTTPException(
+                            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                            detail="Backup archive compression ratio is unsafe.",
+                        )
+
+                manifest = json.loads(archive.read(_MANIFEST_NAME).decode("utf-8"))
                 files = {
-                    name: archive.read(name)
-                    for name in names
-                    if name.startswith("attachments/") and not name.endswith("/")
+                    name: archive.read(name) for name in attachment_infos
                 }
-        except (zipfile.BadZipFile, KeyError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        except HTTPException:
+            raise
+        except (
+            zipfile.BadZipFile,
+            KeyError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+            OSError,
+            RuntimeError,
+            ValueError,
+        ) as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid backup archive.",
@@ -336,6 +462,12 @@ class BackupService:
                 payload = files[path]
                 if len(payload) > self.settings.max_file_size_bytes:
                     continue
+                expected_checksum = att.get("sha256_checksum")
+                if expected_checksum and hashlib.sha256(payload).hexdigest() != expected_checksum:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Backup attachment checksum mismatch.",
+                    )
                 ext = str(att.get("file_extension", "")).lower().lstrip(".")
                 if ext not in self.settings.allowed_extensions_set:
                     continue
