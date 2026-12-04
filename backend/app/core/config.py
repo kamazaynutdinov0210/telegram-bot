@@ -1,9 +1,13 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
+from cryptography.fernet import Fernet
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 
 def _candidate_env_files() -> list[str]:
@@ -88,10 +92,36 @@ class Settings(BaseSettings):
     REMINDER_POLL_INTERVAL_SECONDS: int = 15
     REMINDER_MAX_RETRIES: int = 5
     REMINDER_BATCH_SIZE: int = 50
+    # Rows claimed by a worker older than this are considered abandoned.
+    REMINDER_PROCESSING_LEASE_SECONDS: int = 600
+
+    # API protection and limits
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_REQUESTS_PER_MINUTE: int = 240
+    AUTH_RATE_LIMIT_PER_MINUTE: int = 20
+    MAX_REQUEST_BODY_MB: int = 25
+
+    # Backup archives (separate from per-file upload limits)
+    MAX_BACKUP_SIZE_MB: int = 100
+    MAX_BACKUP_ENTRIES: int = 5000
+    MAX_BACKUP_UNCOMPRESSED_MB: int = 500
+    MAX_BACKUP_COMPRESSION_RATIO: int = 100
 
     @property
     def max_file_size_bytes(self) -> int:
         return self.MAX_FILE_SIZE_MB * 1024 * 1024
+
+    @property
+    def max_request_body_bytes(self) -> int:
+        return self.MAX_REQUEST_BODY_MB * 1024 * 1024
+
+    @property
+    def max_backup_size_bytes(self) -> int:
+        return self.MAX_BACKUP_SIZE_MB * 1024 * 1024
+
+    @property
+    def max_backup_uncompressed_bytes(self) -> int:
+        return self.MAX_BACKUP_UNCOMPRESSED_MB * 1024 * 1024
 
     @property
     def storage_quota_bytes(self) -> int:
@@ -108,6 +138,30 @@ class Settings(BaseSettings):
     @property
     def storage_root_path(self) -> Path:
         return Path(self.FILE_STORAGE_ROOT).resolve()
+
+    def validate_runtime(self) -> None:
+        """Fail fast when production is configured unsafely.
+
+        Development and test environments stay permissive. Values are never
+        included in the error message.
+        """
+        if self.APP_ENV.lower() != "production":
+            return
+
+        problems: list[str] = []
+
+        if self.DEBUG:
+            problems.append("DEBUG must be false in production.")
+
+        problems.extend(_secret_issues(self))
+        problems.extend(_url_issues(self))
+        problems.extend(_database_issues(self))
+        problems.extend(_limit_issues(self))
+
+        if problems:
+            raise RuntimeError(
+                "Unsafe production configuration:\n- " + "\n- ".join(problems)
+            )
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
@@ -127,3 +181,130 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+_PLACEHOLDER_MARKERS = (
+    "change_me",
+    "changeme",
+    "placeholder",
+    "example",
+    "dev-insecure",
+    "replace-me",
+)
+_WEAK_DB_PASSWORDS = frozenset(
+    {"chronomate", "postgres", "password", "admin", "root", "secret", "changeme"}
+)
+_TELEGRAM_TOKEN_RE = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,}$")
+
+
+def _secret_issue(name: str, value: str, min_length: int = 32) -> str | None:
+    if not value or len(value) < min_length:
+        return f"{name} must be at least {min_length} characters."
+    lowered = value.lower()
+    if any(marker in lowered for marker in _PLACEHOLDER_MARKERS):
+        return f"{name} still contains a placeholder value."
+    if len(set(value)) < 8:
+        return f"{name} has insufficient entropy."
+    return None
+
+
+def _secret_issues(settings: Settings) -> list[str]:
+    issues: list[str] = []
+    for name in ("JWT_SECRET_KEY", "FILE_TOKEN_SECRET"):
+        issue = _secret_issue(name, getattr(settings, name))
+        if issue:
+            issues.append(issue)
+    if settings.JWT_SECRET_KEY == settings.FILE_TOKEN_SECRET:
+        issues.append("JWT_SECRET_KEY and FILE_TOKEN_SECRET must differ.")
+    if settings.JWT_ALGORITHM not in {"HS256", "HS384", "HS512"}:
+        issues.append("JWT_ALGORITHM must be one of HS256, HS384 or HS512.")
+    try:
+        Fernet(settings.OAUTH_ENCRYPTION_KEY.encode("utf-8"))
+    except Exception:
+        issues.append("OAUTH_ENCRYPTION_KEY must be a valid Fernet key.")
+    if not _TELEGRAM_TOKEN_RE.match(settings.TELEGRAM_BOT_TOKEN or ""):
+        issues.append("TELEGRAM_BOT_TOKEN must be a valid BotFather token.")
+    return issues
+
+
+def _url_issues(settings: Settings) -> list[str]:
+    issues: list[str] = []
+    public = urlsplit(settings.PUBLIC_BASE_URL or "")
+    if public.scheme != "https" or not public.netloc:
+        issues.append("PUBLIC_BASE_URL must be an absolute https URL.")
+
+    mini = (settings.TELEGRAM_MINI_APP_URL or "").strip()
+    if mini and urlsplit(mini).scheme != "https":
+        issues.append("TELEGRAM_MINI_APP_URL must use https (or be empty).")
+
+    webhook = (settings.TELEGRAM_WEBHOOK_URL or "").strip()
+    if webhook:
+        if urlsplit(webhook).scheme != "https":
+            issues.append("TELEGRAM_WEBHOOK_URL must use https.")
+        if len(settings.TELEGRAM_WEBHOOK_SECRET or "") < 16:
+            issues.append(
+                "TELEGRAM_WEBHOOK_SECRET must be at least 16 characters in webhook mode."
+            )
+
+    if not settings.CORS_ORIGINS:
+        issues.append("CORS_ORIGINS must list at least one allowed origin.")
+    for origin in settings.CORS_ORIGINS:
+        parsed = urlsplit(origin)
+        host = (parsed.hostname or "").lower()
+        if origin.strip() == "*" or parsed.scheme != "https" or not host:
+            issues.append("CORS_ORIGINS must contain explicit https origins (no '*').")
+            break
+        if host in {"localhost", "127.0.0.1", "::1"}:
+            issues.append("CORS_ORIGINS must not contain localhost in production.")
+            break
+
+    google_configured = bool(settings.GOOGLE_CLIENT_ID or settings.GOOGLE_CLIENT_SECRET)
+    if google_configured:
+        if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
+            issues.append("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together.")
+        if urlsplit(settings.GOOGLE_REDIRECT_URI or "").scheme != "https":
+            issues.append(
+                "GOOGLE_REDIRECT_URI must use https when Google Calendar is configured."
+            )
+    return issues
+
+
+def _database_issues(settings: Settings) -> list[str]:
+    issues: list[str] = []
+    try:
+        url = make_url(settings.DATABASE_URL)
+    except Exception:
+        return ["DATABASE_URL is not a valid URL."]
+    if url.get_backend_name() != "postgresql" or url.drivername != "postgresql+asyncpg":
+        issues.append("DATABASE_URL must use postgresql+asyncpg.")
+    password = url.password or ""
+    if len(password) < 12 or password.lower() in _WEAK_DB_PASSWORDS:
+        issues.append("DATABASE_URL password is weak or a known default.")
+    try:
+        sync = make_url(settings.DATABASE_SYNC_URL)
+        if sync.get_backend_name() != "postgresql":
+            issues.append("DATABASE_SYNC_URL must use PostgreSQL.")
+    except Exception:
+        issues.append("DATABASE_SYNC_URL is not a valid URL.")
+    return issues
+
+
+def _limit_issues(settings: Settings) -> list[str]:
+    issues: list[str] = []
+    if settings.RATE_LIMIT_ENABLED:
+        if settings.RATE_LIMIT_REQUESTS_PER_MINUTE <= 0:
+            issues.append("RATE_LIMIT_REQUESTS_PER_MINUTE must be positive.")
+        if settings.AUTH_RATE_LIMIT_PER_MINUTE <= 0:
+            issues.append("AUTH_RATE_LIMIT_PER_MINUTE must be positive.")
+    for name in (
+        "MAX_REQUEST_BODY_MB",
+        "MAX_BACKUP_SIZE_MB",
+        "MAX_BACKUP_ENTRIES",
+        "MAX_BACKUP_UNCOMPRESSED_MB",
+        "MAX_BACKUP_COMPRESSION_RATIO",
+    ):
+        if getattr(settings, name) <= 0:
+            issues.append(f"{name} must be positive.")
+    if settings.MAX_BACKUP_UNCOMPRESSED_MB < settings.MAX_BACKUP_SIZE_MB:
+        issues.append("MAX_BACKUP_UNCOMPRESSED_MB must be >= MAX_BACKUP_SIZE_MB.")
+    return issues

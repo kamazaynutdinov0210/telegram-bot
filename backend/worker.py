@@ -25,6 +25,7 @@ logger = logging.getLogger("chronomate.worker")
 
 async def main() -> None:
     settings = get_settings()
+    settings.validate_runtime()
     if not settings.TELEGRAM_BOT_TOKEN:
         logger.error("TELEGRAM_BOT_TOKEN is not set; worker cannot send reminders.")
         return

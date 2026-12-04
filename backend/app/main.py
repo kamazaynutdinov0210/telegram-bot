@@ -9,6 +9,7 @@ from app.core.config import get_settings
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    settings.validate_runtime()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
