@@ -260,14 +260,26 @@ All configuration is via environment variables (see `.env.example`). Key groups:
 | Group | Variables |
 |-------|-----------|
 | App | `APP_NAME`, `APP_ENV`, `API_V1_PREFIX`, `PUBLIC_BASE_URL` |
-| Security | `JWT_SECRET_KEY`, `FILE_TOKEN_SECRET`, `OAUTH_ENCRYPTION_KEY` |
-| Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_MINI_APP_URL`, `TELEGRAM_WEBHOOK_SECRET` |
+| Security | `JWT_SECRET_KEY`, `FILE_TOKEN_SECRET`, `OAUTH_ENCRYPTION_KEY`, `JWT_ALGORITHM`, `JWT_EXPIRE_MINUTES`, `FILE_TOKEN_TTL_SECONDS` |
+| Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_MINI_APP_URL`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_WEBHOOK_URL`, `TELEGRAM_INIT_DATA_MAX_AGE_SECONDS` |
 | Database | `DATABASE_URL`, `DATABASE_SYNC_URL`, `POSTGRES_*` |
 | Files | `FILE_STORAGE_ROOT`, `MAX_FILE_SIZE_MB`, `MAX_FILES_PER_ITEM`, `ALLOWED_FILE_EXTENSIONS`, `STORAGE_QUOTA_MB` |
+| API protection | `RATE_LIMIT_ENABLED`, `RATE_LIMIT_REQUESTS_PER_MINUTE`, `AUTH_RATE_LIMIT_PER_MINUTE`, `MAX_REQUEST_BODY_MB`, `TRUST_PROXY_HEADERS` |
+| Backup | `MAX_BACKUP_SIZE_MB`, `MAX_BACKUP_ENTRIES`, `MAX_BACKUP_UNCOMPRESSED_MB`, `MAX_BACKUP_COMPRESSION_RATIO` |
+| Redis | `REDIS_URL` |
 | Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` |
-| Reminders | `REMINDER_POLL_INTERVAL_SECONDS`, `REMINDER_MAX_RETRIES`, `REMINDER_BATCH_SIZE` |
+| Reminders | `REMINDER_POLL_INTERVAL_SECONDS`, `REMINDER_MAX_RETRIES`, `REMINDER_BATCH_SIZE`, `REMINDER_PROCESSING_LEASE_SECONDS` |
 
-> Never commit `.env`. It is gitignored.
+Notes:
+
+- `APP_ENV=production` enables strict startup validation: strong secrets, HTTPS public
+  URLs, no wildcard/localhost CORS, PostgreSQL DB, positive limits and a valid Telegram
+  Bot token are all required. Development and test stay permissive.
+- Rate limits use Redis when reachable (multi-instance) and an in-memory fixed window
+  otherwise (single instance / local dev).
+- Backup archives are size- and content-bounded (see `MAX_BACKUP_*`); restore enforces
+  manifest format, safe entry names, no symlinks/traversal, entry caps and checksums.
+- Never commit `.env`. It is gitignored.
 
 ---
 
