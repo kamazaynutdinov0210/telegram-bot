@@ -77,6 +77,12 @@ Phase 2 — Functional completeness (started; first slice landed).
 
 - Phase 5 (partial) — readiness probe added at `/api/v1/health/ready`
   (database + storage checks); Docker/compose hardening and CI workflow landed.
+- Phase 5 (second slice) — worker heartbeat metrics
+  (`delivered`, `retried`, `failed`, `suppressed`, `recovered`, `last_heartbeat`)
+  exposed via `ReminderWorker.heartbeat()`; tested in `test_worker_heartbeat_metrics`.
+- Phase 5 (third slice) — deploy / rollback runbook added to `docs/deployment.md`
+  (backup → migrate → health check → smoke test → cut over; rollback via volume
+  snapshot restore; forward-only migrations never reversed in prod).
 
 ## Open findings (ordered)
 
