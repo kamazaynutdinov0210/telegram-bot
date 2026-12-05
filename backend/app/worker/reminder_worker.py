@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from html import escape
 from uuid import UUID
 
 from aiogram.exceptions import (
@@ -39,6 +40,10 @@ from app.models.reminder import Reminder, ReminderStatus
 from app.models.user import User
 
 logger = logging.getLogger("chronomate.worker")
+
+# Telegram Bot API hard limits.
+TELEGRAM_MESSAGE_LIMIT = 4096
+_TELEGRAM_RETRY_BACKOFF_CAP_SECONDS = 3600
 
 # ---------------------------------------------------------------------------
 # Message formatting
@@ -75,13 +80,16 @@ def reminder_message_text(
     label = "Deadline" if is_deadline else "Starts"
     context = f"{_PRIORITY_EMOJI.get(priority, '🟡')} {priority.value.capitalize()}"
     if course_name:
-        context += f" • {course_name}"
-    return (
+        context += f" • {escape(course_name)}"
+    text = (
         f"🔔 <b>ChronoMate reminder</b>\n"
-        f"{_TYPE_EMOJI.get(item_type, '📅')} <b>{title}</b>\n"
+        f"{_TYPE_EMOJI.get(item_type, '📅')} <b>{escape(title)}</b>\n"
         f"⏰ {label}: {when_str}  |  {context}\n\n"
         "Use the buttons below to act on this item."
     )
+    if len(text) > TELEGRAM_MESSAGE_LIMIT:
+        text = text[: max(0, TELEGRAM_MESSAGE_LIMIT - 3)] + "..."
+    return text
 
 
 def reminder_keyboard(item_id: str) -> InlineKeyboardMarkup:
@@ -258,7 +266,7 @@ class ReminderWorker:
             )
             return
         backoff = retry_after if retry_after else min(
-            15 * (2 ** max(rem.retry_count - 1, 0)), 3600
+            15 * (2 ** max(rem.retry_count - 1, 0)), _TELEGRAM_RETRY_BACKOFF_CAP_SECONDS
         )
         rem.status = ReminderStatus.PENDING
         rem.next_retry_at = now + timedelta(seconds=backoff)
