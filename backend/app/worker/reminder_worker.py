@@ -176,6 +176,19 @@ class ReminderWorker:
         )
         self._stop = asyncio.Event()
         self._bot = None
+        # Process-level heartbeat metrics (no personal data collected).
+        self._metrics = {
+            "delivered": 0,
+            "retried": 0,
+            "failed": 0,
+            "suppressed": 0,
+            "recovered": 0,
+            "last_heartbeat": None,
+        }
+
+    def heartbeat(self) -> dict:
+        """Return a snapshot of worker metrics for monitoring/health checks."""
+        return dict(self._metrics)
 
     async def _bot_instance(self):
         if self._bot is None:
@@ -191,6 +204,7 @@ class ReminderWorker:
                     await self._process_due_reminders()
                 except Exception:  # noqa: BLE001 - keep loop alive
                     logger.exception("Error processing reminders")
+                self._metrics["last_heartbeat"] = datetime.now(UTC).isoformat()
                 try:
                     await asyncio.wait_for(self._stop.wait(), timeout=self.poll_interval)
                 except TimeoutError:
@@ -231,6 +245,7 @@ class ReminderWorker:
             result = await db.execute(stmt)
             await db.commit()
             if result.rowcount:
+                self._metrics["recovered"] += int(result.rowcount or 0)
                 logger.info(
                     "Recovered %d interrupted reminders.", result.rowcount
                 )
@@ -304,6 +319,7 @@ class ReminderWorker:
         backoff = retry_after if retry_after else min(
             15 * (2 ** max(rem.retry_count - 1, 0)), _TELEGRAM_RETRY_BACKOFF_CAP_SECONDS
         )
+        self._metrics["retried"] += 1
         rem.status = ReminderStatus.PENDING
         rem.next_retry_at = now + timedelta(seconds=backoff)
         logger.warning(
@@ -315,6 +331,7 @@ class ReminderWorker:
         )
 
     def _fail(self, rem: Reminder, error: str) -> None:
+        self._metrics["failed"] += 1
         rem.status = ReminderStatus.FAILED
         rem.processing_started_at = None
         rem.next_retry_at = None
@@ -351,6 +368,7 @@ class ReminderWorker:
             rem.processing_started_at = None
             rem.next_retry_at = None
             rem.last_error = "Suppressed by notification preferences."
+            self._metrics["suppressed"] += 1
             return
 
         # Skip reminders whose item was deleted (via status) or completed/cancelled.
@@ -359,6 +377,7 @@ class ReminderWorker:
             rem.processing_started_at = None
             rem.next_retry_at = None
             rem.last_error = "Item is no longer active."
+            self._metrics["suppressed"] += 1
             return
 
         # Skip reminders superseded by a newer pending reminder (e.g. rescheduled).
@@ -375,6 +394,7 @@ class ReminderWorker:
             rem.processing_started_at = None
             rem.next_retry_at = None
             rem.last_error = "Reminder superseded by a newer schedule."
+            self._metrics["suppressed"] += 1
             return
 
         rem.retry_count += 1
@@ -399,6 +419,7 @@ class ReminderWorker:
             rem.sent_at = now
             rem.next_retry_at = None
             rem.processing_started_at = None
+            self._metrics["delivered"] += 1
             logger.info("Reminder %s delivered to user %s.", rem.id, user.telegram_id)
         except TelegramRetryAfter as exc:
             retry_after = max(int(getattr(exc, "retry_after", 0) or 0), 1)
