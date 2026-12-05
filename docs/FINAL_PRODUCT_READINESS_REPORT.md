@@ -68,6 +68,10 @@ malware scanning for uploads remains an optional hook (P3).
 ## 4. Bot / Mini App / backend / infra changes
 
 - Bot: reminder text escaping + Telegram limit handling; notification preferences honored.
+- Smart Capture: NLP edge cases verified and regression-tested (next Friday, month-day
+  rollover, 24h time, missing time → all-day, non-English months unsupported).
+- Timezones: store UTC, convert per user timezone; DST spring-forward/fall-back,
+  midnight boundary, all-day events regression-tested.
 - Mini App: no client changes required — error envelope stays backward compatible (`detail`
   preserved, `code`/`request_id` added).
 - Backend: middleware, error handlers, health/readiness, backup, worker, config, webhook.
@@ -76,7 +80,7 @@ malware scanning for uploads remains an optional hook (P3).
 ## 5. Actual test results (commands + results)
 
 Backend:
-- `backend/.venv/Scripts/python.exe -m pytest -q` → **204 passed**, 0 failed, ~3:14 min.
+- `backend/.venv/Scripts/python.exe -m pytest -q` → **213 passed**, 0 failed, ~3:43 min.
 - `backend/.venv/Scripts/python.exe -m ruff check app tests` → **All checks passed**.
 
 Frontend:
@@ -98,15 +102,16 @@ Infra:
   Telegram webhook secret, PostgreSQL credentials; documented in README/.env.example.
 - **Non-critical**: `scripts/make_assets.py` lint errors (18) and mass `ruff format`
   (44 files) — cosmetic P3, deferred.
-- **Future**: worker metrics/heartbeat, readiness in compose for migrations, query
-  profiling, pagination, frontend test runner, malware scanning hook.
+- **Future**: worker metrics/heartbeat, query profiling, pagination, frontend test runner,
+  malware scanning hook.
 
 ## 7. Release decision
 
-**CONDITIONALLY READY** — implementation hardening for Phase 1 and the first Phase 2
-slices are complete and verified with tests; deployment requires external configuration
-and live end-to-end verification before unrestricted launch.
+**CONDITIONALLY READY** — Phase 1 security/reliability hardening is complete and verified
+with tests; Phase 2 chat-first slices (Smart Capture edge cases, focus server-truth, stats,
+notification preferences, bot navigation) and Phase 4 timezone tests are verified.
+Deployment requires external configuration and live end-to-end verification before
+unrestricted launch.
 
-**Next steps**: finish Phase 2 (bot navigation parity coverage, chat-first flows), Phase 3
-(Mini App UX/a11y), Phase 4 (timezones/performance), Phase 5 (metrics/runbook), then re-run
-final verification and re-issue this report at Phase 6.
+**Next steps**: add list pagination, worker heartbeat/metrics, Mini App UX/a11y polish,
+deploy/rollback runbook, then re-run final verification and re-issue this report at Phase 6.

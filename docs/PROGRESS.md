@@ -61,6 +61,20 @@ Phase 2 — Functional completeness (started; first slice landed).
     (item marked cancelled/suppressed; no Telegram send).
   - Regression tests added (worker suite now 13 tests).
 
+- Phase 2 (third slice) — Smart Capture NLP edge cases.
+  - Documented examples verified: "database assignment next Friday at 5 PM",
+    "Computer science exam on January 15" (past date rolls to next year),
+    "Meeting tomorrow at 14:00"; non-English month names not supported;
+    missing time → all-day implicit today.
+  - Regression tests in `tests/test_nlp_parser.py` (9 tests).
+
+- Phase 4 (first slice) — timezone correctness.
+  - Store UTC, convert per user timezone; DST spring-forward (nonexistent local
+    time) and fall-back (ambiguous time); midnight boundary; all-day events.
+  - Regression tests in `tests/test_timezones.py` (4 tests).
+  - Performance: list endpoints use `selectinload(CalendarItem.attachments)`,
+    so no N+1 on attachment access (verified in repo layer).
+
 - Phase 5 (partial) — readiness probe added at `/api/v1/health/ready`
   (database + storage checks); Docker/compose hardening and CI workflow landed.
 
