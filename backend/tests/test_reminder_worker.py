@@ -43,8 +43,14 @@ async def _seed(
     status: ReminderStatus,
     processing_started_at: datetime | None = None,
     item_status: ItemStatus = ItemStatus.PENDING,
+    notification_prefs: dict | None = None,
 ):
-    user = User(telegram_id=123456, username="student", timezone="UTC")
+    user = User(
+        telegram_id=123456,
+        username="student",
+        timezone="UTC",
+        notification_prefs=notification_prefs,
+    )
     db.add(user)
     await db.flush()
     item = CalendarItem(
@@ -400,3 +406,76 @@ def test_reminder_message_respects_telegram_length_limit() -> None:
     )
     assert len(text) <= 4096
     assert len(text) > 0
+
+
+@pytest.mark.asyncio
+async def test_worker_respects_disabled_reminders(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    fake_bot = FakeBot()
+
+    async def fake_bot_instance():
+        return fake_bot
+
+    worker._bot_instance = fake_bot_instance  # type: ignore[method-assign]
+
+    async with worker._session_factory() as db:
+        rem, _, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PENDING,
+            notification_prefs={"reminders_enabled": False},
+        )
+        reminder_id = rem.id
+
+    await worker._process_due_reminders()
+
+    assert fake_bot.sent == []
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.CANCELLED
+    await worker._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_worker_respects_quiet_hours(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    fake_bot = FakeBot()
+
+    async def fake_bot_instance():
+        return fake_bot
+
+    worker._bot_instance = fake_bot_instance  # type: ignore[method-assign]
+
+    # "00:00" - "23:59" covers the whole day → suppressed.
+    async with worker._session_factory() as db:
+        rem, _, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PENDING,
+            notification_prefs={
+                "reminders_enabled": True,
+                "quiet_hours_start": "00:00",
+                "quiet_hours_end": "23:59",
+            },
+        )
+        reminder_id = rem.id
+
+    await worker._process_due_reminders()
+
+    assert fake_bot.sent == []
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.CANCELLED
+    await worker._engine.dispose()
