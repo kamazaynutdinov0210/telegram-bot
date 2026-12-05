@@ -42,11 +42,20 @@ Changed during the cycle (all additive, no rewrite):
   validation (traversal/symlink/duplicate/dir/encrypted), attachment checksum verification.
 - Reminders: processing lease migration `0020_reminder_processing_lease`, atomic claim +
   lease-based recovery, item lifecycle/supersession skips, Telegram 429 `retry_after`
-  handling, notification preferences (reminders disabled / quiet hours) honored.
-- Bot: reminder messages HTML-escape user content and are bounded to Telegram's 4096-char
-  limit.
-- Infra: backend Dockerfile non-root + healthcheck + `.dockerignore`; compose binds
-  Postgres to `127.0.0.1:5433`; GitHub Actions CI workflow.
+  handling, notification preferences (reminders disabled / quiet hours) honored,
+  heartbeat metrics (`delivered`, `retried`, `failed`, `suppressed`, `recovered`,
+  `last_heartbeat`) exposed via `ReminderWorker.heartbeat()`.
+- Bot: reminder messages HTML-escape user content, bounded to Telegram's 4096-char
+  limit; notification preferences honored.
+- Smart Capture: NLP edge cases verified and regression-tested (next Friday, month-day
+  rollover, 24h time, missing time → all-day, non-English months unsupported).
+- Timezones: store UTC, convert per user timezone; DST spring-forward/fall-back,
+  midnight boundary, all-day events regression-tested.
+- Mini App: no client changes required — error envelope stays backward compatible (`detail`
+  preserved, `code`/`request_id` added).
+- Backend: middleware, error handlers, health/readiness, backup, worker, config, webhook.
+- Infra: Docker, compose, CI, docs/env reference, deploy/rollback runbook
+  (`docs/deployment.md`).
 
 ## 3. Security findings → fixes → remaining risks
 
@@ -80,7 +89,7 @@ malware scanning for uploads remains an optional hook (P3).
 ## 5. Actual test results (commands + results)
 
 Backend:
-- `backend/.venv/Scripts/python.exe -m pytest -q` → **213 passed**, 0 failed, ~3:43 min.
+- `backend/.venv/Scripts/python.exe -m pytest -q` → **214 passed**, 0 failed, ~1:41 min.
 - `backend/.venv/Scripts/python.exe -m ruff check app tests` → **All checks passed**.
 
 Frontend:
@@ -102,16 +111,16 @@ Infra:
   Telegram webhook secret, PostgreSQL credentials; documented in README/.env.example.
 - **Non-critical**: `scripts/make_assets.py` lint errors (18) and mass `ruff format`
   (44 files) — cosmetic P3, deferred.
-- **Future**: worker metrics/heartbeat, query profiling, pagination, frontend test runner,
-  malware scanning hook.
+- **Future**: query profiling, pagination, frontend test runner, malware scanning hook.
 
 ## 7. Release decision
 
 **CONDITIONALLY READY** — Phase 1 security/reliability hardening is complete and verified
 with tests; Phase 2 chat-first slices (Smart Capture edge cases, focus server-truth, stats,
-notification preferences, bot navigation) and Phase 4 timezone tests are verified.
-Deployment requires external configuration and live end-to-end verification before
-unrestricted launch.
+notification preferences, bot navigation), Phase 4 timezone tests, Phase 5 worker heartbeat
+metrics, and the deploy/rollback runbook are verified. Deployment requires external
+configuration and live end-to-end verification before unrestricted launch.
 
-**Next steps**: add list pagination, worker heartbeat/metrics, Mini App UX/a11y polish,
-deploy/rollback runbook, then re-run final verification and re-issue this report at Phase 6.
+**Next steps**: add list pagination, expose worker heartbeat metrics via an API endpoint,
+query profiling, Mini App UX/a11y polish, then re-run final verification and re-issue this
+report at Phase 6.

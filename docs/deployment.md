@@ -24,3 +24,39 @@ For production, switch the bot to webhook mode (`TELEGRAM_WEBHOOK_URL`, `TELEGRA
 - Restrictive permissions on the private storage volume.
 - Retention job for deleted attachments and old backups.
 - Monitor reminder worker logs and backup failures.
+
+## Deploy / rollback runbook
+
+### Deploy sequence (manual, explicit-config only)
+
+1. **Backup** — Take a filesystem snapshot of the Postgres data volume and the private
+   attachments volume (`chronomate_pgdata`, `chronomate_uploads`). Also run
+   `/api/v1/backup/export` and download the archive as an application-level backup.
+2. **Migrate** — Run `alembic upgrade head` against the production database. Verify a
+   single head first (`alembic heads`). Never downgrade a production database.
+3. **Health check** — Call `/api/v1/health` (liveness) and `/api/v1/health/ready`
+   (readiness: DB + writable storage). Confirm both return HTTP 200.
+4. **Smoke test** — Authenticate a test user via `/api/v1/auth/telegram`, create an item,
+   and verify `/api/v1/items` returns it. Confirm the reminder worker heartbeat is
+   progressing (check worker logs or metrics).
+5. **Cut over** — Restart API, bot and worker containers with the new image. Point the
+   Telegram webhook at `/api/v1/bot/webhook` (webhook mode) if not already configured.
+
+### Rollback sequence
+
+1. **Stop** the new API/bot/worker containers to halt traffic and reminder delivery.
+2. **Revert** the container images to the previous known-good tag.
+3. **Restore** the Postgres data volume and attachments volume from the pre-deploy
+   snapshot (step 1 above). This is the authoritative rollback — migrations are
+   forward-only and are never reversed in production.
+4. **Restart** API, bot and worker with the previous image.
+5. **Verify** `/api/v1/health` and `/api/v1/health/ready` return HTTP 200, and confirm
+   reminder delivery resumes in worker logs.
+
+### Safety rules
+- Never run destructive operations on production data (no `DROP DATABASE`, no data
+  deletion, no force pushes).
+- Migrations are forward-only; verify a single head before applying.
+- Secrets never enter the image or version control; they are injected via `.env` at
+  runtime.
+
