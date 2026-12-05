@@ -11,10 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.db.base import Base
-from app.models.calendar_item import CalendarItem, ItemStatus, ItemType
+from app.models.calendar_item import CalendarItem, ItemPriority, ItemStatus, ItemType
 from app.models.reminder import Reminder, ReminderStatus
 from app.models.user import User
-from app.worker.reminder_worker import ReminderWorker
+from app.worker.reminder_worker import ReminderWorker, reminder_message_text
 
 
 class FakeBot:
@@ -374,3 +374,29 @@ async def test_telegram_rate_limit_honors_retry_after(test_settings: Settings) -
             datetime.now(UTC).replace(tzinfo=None) + timedelta(seconds=30)
         )
     await worker._engine.dispose()
+
+
+def test_reminder_message_escapes_html_in_title() -> None:
+    text = reminder_message_text(
+        title="<b>evil</b> & friends",
+        item_type=ItemType.ASSIGNMENT,
+        priority=ItemPriority.HIGH,
+        due_at=datetime.now(UTC),
+        start_at=None,
+        course_name="<script>CS</script>",
+    )
+    assert "<b>evil</b>" not in text
+    assert "&lt;b&gt;evil&lt;/b&gt;" in text
+    assert "<script>" not in text
+
+
+def test_reminder_message_respects_telegram_length_limit() -> None:
+    text = reminder_message_text(
+        title="A" * 5000,
+        item_type=ItemType.TASK,
+        priority=ItemPriority.LOW,
+        due_at=None,
+        start_at=None,
+    )
+    assert len(text) <= 4096
+    assert len(text) > 0
