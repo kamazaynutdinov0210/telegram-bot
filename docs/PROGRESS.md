@@ -56,6 +56,14 @@ Phase 2 — Functional completeness (started; first slice landed).
   - Reminder text is bounded to Telegram's 4096-char message limit.
   - Regression tests added (escaping + truncation; worker suite now 11 tests).
 
+- Phase 2 (second slice) — notification preferences honored by worker.
+  - Reminders disabled by user prefs, or suppressed during quiet hours, are skipped
+    (item marked cancelled/suppressed; no Telegram send).
+  - Regression tests added (worker suite now 13 tests).
+
+- Phase 5 (partial) — readiness probe added at `/api/v1/health/ready`
+  (database + storage checks); Docker/compose hardening and CI workflow landed.
+
 ## Open findings (ordered)
 
 1. ~~P0 production config validation missing~~ — FIXED (Phase 1 slice).
