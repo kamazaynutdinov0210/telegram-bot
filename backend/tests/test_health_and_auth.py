@@ -12,6 +12,13 @@ async def test_health_endpoint(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+async def test_health_ready_endpoint(client: AsyncClient) -> None:
+    resp = await client.get("/api/v1/health/ready")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok", "database": "connected", "storage": "writable"}
+
+
+@pytest.mark.asyncio
 async def test_telegram_auth_and_me(client: AsyncClient) -> None:
     init_data = build_signed_init_data(
         {"id": 555123, "first_name": "Grace", "last_name": "Hopper", "username": "graceh"}
