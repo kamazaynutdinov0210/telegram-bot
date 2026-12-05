@@ -479,3 +479,47 @@ async def test_worker_respects_quiet_hours(test_settings: Settings) -> None:
         updated = result.scalar_one()
         assert updated.status == ReminderStatus.CANCELLED
     await worker._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_worker_heartbeat_metrics(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    hb = worker.heartbeat()
+    assert hb["delivered"] == 0
+    assert hb["retried"] == 0
+    assert hb["failed"] == 0
+    assert hb["suppressed"] == 0
+    assert hb["recovered"] == 0
+    assert hb["last_heartbeat"] is None
+
+    fake_bot = FakeBot()
+
+    async def fake_bot_instance():
+        return fake_bot
+
+    worker._bot_instance = fake_bot_instance  # type: ignore[method-assign]
+
+    async with worker._session_factory() as db:
+        rem, _, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PENDING,
+        )
+        reminder_id = rem.id
+
+    await worker._process_due_reminders()
+
+    hb = worker.heartbeat()
+    assert hb["delivered"] == 1
+    assert hb["suppressed"] == 0
+
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.SENT
+    await worker._engine.dispose()
