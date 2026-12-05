@@ -1,0 +1,12 @@
+# Never copy local secrets, virtualenvs, caches or user data into the image.
+.env
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+tests
+uploads
+*.log
+.git

@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend (lint, tests, migrations)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: chronomate
+          POSTGRES_PASSWORD: chronomate
+          POSTGRES_DB: chronomate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U chronomate -d chronomate"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://chronomate:chronomate@localhost:5432/chronomate
+      DATABASE_SYNC_URL: postgresql+psycopg://chronomate:chronomate@localhost:5432/chronomate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install .
+      - name: Alembic single head
+        run: python -m alembic heads
+      - name: Apply migrations on clean database
+        run: python -m alembic upgrade head
+      - name: Run backend test suite
+        run: python -m pytest -q
+      - name: Ruff lint
+        run: python -m ruff check app tests
+
+  frontend:
+    name: Frontend (typecheck, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Production build
+        run: npm run build

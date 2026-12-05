@@ -5,15 +5,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir uv
-
+# Never bake secrets into the image; runtime configuration comes from env/files.
 COPY pyproject.toml /app/pyproject.toml
 RUN uv pip install --system --no-cache -r pyproject.toml
 
 COPY . /app
 
-RUN mkdir -p /var/lib/chronomate/uploads && chmod 700 /var/lib/chronomate/uploads
+RUN groupadd --system --gid 1000 chronomate \
+    && useradd --system --uid 1000 --gid chronomate --create-home --home-dir /app chronomate \
+    && mkdir -p /var/lib/chronomate/uploads \
+    && chown -R chronomate:chronomate /var/lib/chronomate /app
+
+USER chronomate
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health',timeout=3).status==200 else 1)"]
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
