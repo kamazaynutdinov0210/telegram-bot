@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from aiogram.exceptions import TelegramRetryAfter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -35,7 +36,14 @@ class FakeSession:
         return None
 
 
-async def _seed(db: AsyncSession, *, remind_at: datetime, status: ReminderStatus):
+async def _seed(
+    db: AsyncSession,
+    *,
+    remind_at: datetime,
+    status: ReminderStatus,
+    processing_started_at: datetime | None = None,
+    item_status: ItemStatus = ItemStatus.PENDING,
+):
     user = User(telegram_id=123456, username="student", timezone="UTC")
     db.add(user)
     await db.flush()
@@ -43,7 +51,7 @@ async def _seed(db: AsyncSession, *, remind_at: datetime, status: ReminderStatus
         user_id=user.id,
         title="CS301 Midterm",
         item_type=ItemType.EXAM,
-        status=ItemStatus.PENDING,
+        status=item_status,
         start_at=datetime.now(UTC) + timedelta(days=1),
         timezone="UTC",
     )
@@ -55,6 +63,7 @@ async def _seed(db: AsyncSession, *, remind_at: datetime, status: ReminderStatus
         remind_at=remind_at,
         status=status,
         idempotency_key=f"rem-{item.id}-{uuid4().hex}",
+        processing_started_at=processing_started_at,
     )
     db.add(rem)
     await db.commit()
@@ -158,4 +167,210 @@ async def test_recovery_resets_processing_reminders(test_settings: Settings) -> 
         updated = result.scalar_one()
         assert updated.status == ReminderStatus.PENDING
         assert updated.next_retry_at is not None
+    await worker._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_recovery_keeps_fresh_processing_claim(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    # An expired lease is a day old; well below the default 600s lease is fresh.
+    async with worker._session_factory() as db:
+        rem, _, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PROCESSING,
+            processing_started_at=datetime.now(UTC) - timedelta(seconds=30),
+        )
+        reminder_id = rem.id
+
+    await worker._recover_interrupted()
+
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.PROCESSING
+        assert updated.next_retry_at is None
+    await worker._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_recovery_resumes_expired_processing_claim(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    async with worker._session_factory() as db:
+        rem, _, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PROCESSING,
+            processing_started_at=datetime.now(UTC) - timedelta(days=1),
+        )
+        reminder_id = rem.id
+
+    await worker._recover_interrupted()
+
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.PENDING
+        assert updated.processing_started_at is None
+    await worker._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_delivered_reminder_skips_completed_item(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    fake_bot = FakeBot()
+    async def fake_bot_instance():
+        return fake_bot
+
+    worker._bot_instance = fake_bot_instance  # type: ignore[method-assign]
+
+    async with worker._session_factory() as db:
+        rem, _, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PENDING,
+            item_status=ItemStatus.COMPLETED,
+        )
+        reminder_id = rem.id
+
+    await worker._process_due_reminders()
+
+    assert fake_bot.sent == []
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.CANCELLED
+    await worker._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_delivered_reminder_skips_cancelled_item(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    fake_bot = FakeBot()
+
+    async def fake_bot_instance():
+        return fake_bot
+
+    worker._bot_instance = fake_bot_instance  # type: ignore[method-assign]
+
+    async with worker._session_factory() as db:
+        rem, _, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PENDING,
+            item_status=ItemStatus.CANCELLED,
+        )
+        reminder_id = rem.id
+
+    await worker._process_due_reminders()
+
+    assert fake_bot.sent == []
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.CANCELLED
+    await worker._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_delivered_reminder_skips_superseded_reminder(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    fake_bot = FakeBot()
+
+    async def fake_bot_instance():
+        return fake_bot
+
+    worker._bot_instance = fake_bot_instance  # type: ignore[method-assign]
+
+    async with worker._session_factory() as db:
+        rem, user, item = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PENDING,
+        )
+        superseded = Reminder(
+            user_id=user.id,
+            item_id=item.id,
+            remind_at=datetime.now(UTC) + timedelta(days=3),
+            status=ReminderStatus.PENDING,
+            idempotency_key=f"rem-{item.id}-{uuid4().hex}",
+        )
+        db.add(superseded)
+        await db.commit()
+
+        reminder_id = rem.id
+
+    await worker._process_due_reminders()
+
+    assert fake_bot.sent == []
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.CANCELLED
+    await worker._engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_telegram_rate_limit_honors_retry_after(test_settings: Settings) -> None:
+    worker = ReminderWorker(settings=test_settings)
+    async with worker._engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    class RateLimitedBot:
+        async def send_message(self, **kwargs):
+            raise TelegramRetryAfter(
+                method=None,
+                message="Too Many Requests",
+                retry_after=42,
+            )
+
+    async def rate_limited_bot_instance():
+        return RateLimitedBot()
+
+    worker._bot_instance = rate_limited_bot_instance  # type: ignore[method-assign]
+
+    async with worker._session_factory() as db:
+        rem, _, _ = await _seed(
+            db,
+            remind_at=datetime.now(UTC) - timedelta(minutes=5),
+            status=ReminderStatus.PENDING,
+        )
+        reminder_id = rem.id
+
+    await worker._process_due_reminders()
+
+    async with worker._session_factory() as db:
+        from sqlalchemy import select
+
+        result = await db.execute(select(Reminder).where(Reminder.id == reminder_id))
+        updated = result.scalar_one()
+        assert updated.status == ReminderStatus.PENDING
+        assert updated.retry_count == 1
+        assert updated.next_retry_at is not None
+        assert updated.next_retry_at > (
+            datetime.now(UTC).replace(tzinfo=None) + timedelta(seconds=30)
+        )
     await worker._engine.dispose()

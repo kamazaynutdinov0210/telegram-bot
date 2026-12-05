@@ -29,6 +29,11 @@ class Reminder(Base, TimestampMixin):
     __tablename__ = "reminders"
     __table_args__ = (
         Index("ix_reminders_status_remind_at", "status", "remind_at"),
+        Index(
+            "ix_reminders_status_processing_started",
+            "status",
+            "processing_started_at",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -57,6 +62,11 @@ class Reminder(Base, TimestampMixin):
     max_retries: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Set when a worker claims the row; used to recover only abandoned claims.
+    processing_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     idempotency_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -4,8 +4,9 @@ Polls the database for due reminders, claims them atomically with
 ``SELECT ... FOR UPDATE SKIP LOCKED`` (safe for multiple worker instances),
 sends the Telegram notification, and handles retries with exponential backoff.
 
-On startup any reminders left in ``processing`` are reset to ``pending`` so a
-crash mid-delivery never loses a reminder.
+Claimed rows carry a processing lease timestamp; rows whose lease has expired are
+recovered on startup. Delivery is at-least-once: retries guard against transient
+Telegram failures and duplicate mitigation re-checks item lifecycle state.
 """
 
 from __future__ import annotations
@@ -13,7 +14,14 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramRetryAfter,
+)
 from aiogram.types import InlineKeyboardMarkup, WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import and_, or_, select, update
@@ -26,7 +34,7 @@ from sqlalchemy.ext.asyncio import (
 from app.bot.dispatcher import create_bot
 from app.bot.keyboards import mini_app_url
 from app.core.config import Settings, get_settings
-from app.models.calendar_item import CalendarItem, ItemPriority, ItemType
+from app.models.calendar_item import CalendarItem, ItemPriority, ItemStatus, ItemType
 from app.models.reminder import Reminder, ReminderStatus
 from app.models.user import User
 
@@ -154,24 +162,40 @@ class ReminderWorker:
 
     # ------------------------------------------------------------------ recovery
     async def _recover_interrupted(self) -> None:
-        """Reset reminders stuck in processing after a crash."""
+        """Reset reminders whose processing lease has expired (crash recovery)."""
+        cutoff = (
+            datetime.now(UTC)
+            - timedelta(seconds=self.settings.REMINDER_PROCESSING_LEASE_SECONDS)
+        )
         async with self._session_factory() as db:
             stmt = (
                 update(Reminder)
-                .where(Reminder.status == ReminderStatus.PROCESSING)
-                .values(status=ReminderStatus.PENDING, next_retry_at=datetime.now(UTC))
+                .where(
+                    Reminder.status == ReminderStatus.PROCESSING,
+                    or_(
+                        Reminder.processing_started_at.is_(None),
+                        Reminder.processing_started_at < cutoff,
+                    ),
+                )
+                .values(
+                    status=ReminderStatus.PENDING,
+                    processing_started_at=None,
+                    next_retry_at=datetime.now(UTC),
+                )
                 .execution_options(synchronize_session=False)
             )
             result = await db.execute(stmt)
             await db.commit()
             if result.rowcount:
-                logger.info("Recovered %d interrupted reminders.", result.rowcount)
+                logger.info(
+                    "Recovered %d interrupted reminders.", result.rowcount
+                )
 
     # -------------------------------------------------------- main processing
-    async def _process_due_reminders(self) -> None:
+    async def _claim_due_reminders(self) -> list[UUID]:
+        """Atomically claim due reminders; SKIP LOCKED supports multiple workers."""
         now = datetime.now(UTC)
         async with self._session_factory() as db:
-            # Claim due reminders atomically; SKIP LOCKED avoids worker clashes.
             stmt = (
                 select(Reminder)
                 .where(
@@ -188,17 +212,71 @@ class ReminderWorker:
                 .limit(self.settings.REMINDER_BATCH_SIZE)
                 .with_for_update(skip_locked=True)
             )
-            result = await db.execute(stmt)
-            reminders = list(result.scalars().all())
-            if not reminders:
-                return
-
+            reminders = list((await db.execute(stmt)).scalars().all())
+            claimed: list[UUID] = []
             for rem in reminders:
-                await self._deliver_reminder(db, rem, now)
-
+                rem.status = ReminderStatus.PROCESSING
+                rem.processing_started_at = now
+                claimed.append(rem.id)
             await db.commit()
+            return claimed
+
+    async def _process_due_reminders(self) -> None:
+        claimed_ids = await self._claim_due_reminders()
+        if not claimed_ids:
+            return
+        for rem_id in claimed_ids:
+            async with self._session_factory() as db:
+                rem = await db.get(Reminder, rem_id)
+                if rem is None or rem.status != ReminderStatus.PROCESSING:
+                    continue
+                try:
+                    await self._deliver_reminder(db, rem, datetime.now(UTC))
+                except Exception:  # noqa: BLE001 - keep worker alive; lease drives recovery
+                    logger.exception("Error processing reminder %s", rem_id)
+                await db.commit()
 
     # ---------------------------------------------------------------- delivery
+    def _retry_or_fail(
+        self,
+        rem: Reminder,
+        now: datetime,
+        error: str,
+        *,
+        retry_after: int | None = None,
+    ) -> None:
+        rem.last_error = error[:500]
+        rem.processing_started_at = None
+        if rem.retry_count >= rem.max_retries:
+            rem.status = ReminderStatus.FAILED
+            rem.next_retry_at = None
+            logger.warning(
+                "Reminder %s failed after %d retries: %s",
+                rem.id,
+                rem.retry_count,
+                rem.last_error,
+            )
+            return
+        backoff = retry_after if retry_after else min(
+            15 * (2 ** max(rem.retry_count - 1, 0)), 3600
+        )
+        rem.status = ReminderStatus.PENDING
+        rem.next_retry_at = now + timedelta(seconds=backoff)
+        logger.warning(
+            "Reminder %s attempt %d failed, retry in %ss: %s",
+            rem.id,
+            rem.retry_count,
+            backoff,
+            rem.last_error,
+        )
+
+    def _fail(self, rem: Reminder, error: str) -> None:
+        rem.status = ReminderStatus.FAILED
+        rem.processing_started_at = None
+        rem.next_retry_at = None
+        rem.last_error = error[:500]
+        logger.warning("Reminder %s failed permanently: %s", rem.id, rem.last_error)
+
     async def _deliver_reminder(
         self,
         db: AsyncSession,
@@ -209,17 +287,41 @@ class ReminderWorker:
         item = await db.get(CalendarItem, rem.item_id)
         user = await db.get(User, rem.user_id)
         if item is None or user is None:
-            rem.status = ReminderStatus.FAILED
-            rem.last_error = "Item or user not found."
+            self._fail(rem, "Item or user not found.")
             return
 
         # Idempotency: never deliver twice.
         if rem.status == ReminderStatus.SENT or rem.sent_at is not None:
             rem.status = ReminderStatus.SENT
+            rem.processing_started_at = None
             return
 
-        rem.status = ReminderStatus.PROCESSING
+        # Skip reminders whose item was deleted (via status) or completed/cancelled.
+        if item.status in (ItemStatus.COMPLETED, ItemStatus.CANCELLED):
+            rem.status = ReminderStatus.CANCELLED
+            rem.processing_started_at = None
+            rem.next_retry_at = None
+            rem.last_error = "Item is no longer active."
+            return
+
+        # Skip reminders superseded by a newer pending reminder (e.g. rescheduled).
+        superseded = await db.scalar(
+            select(Reminder.id).where(
+                Reminder.item_id == rem.item_id,
+                Reminder.id != rem.id,
+                Reminder.status == ReminderStatus.PENDING,
+                Reminder.remind_at > rem.remind_at,
+            ).limit(1)
+        )
+        if superseded is not None:
+            rem.status = ReminderStatus.CANCELLED
+            rem.processing_started_at = None
+            rem.next_retry_at = None
+            rem.last_error = "Reminder superseded by a newer schedule."
+            return
+
         rem.retry_count += 1
+        rem.processing_started_at = now
 
         bot = await self._bot_instance()
         try:
@@ -239,31 +341,22 @@ class ReminderWorker:
             rem.status = ReminderStatus.SENT
             rem.sent_at = now
             rem.next_retry_at = None
-            rem.last_error = None
+            rem.processing_started_at = None
             logger.info("Reminder %s delivered to user %s.", rem.id, user.telegram_id)
-        except Exception as exc:  # noqa: BLE001 - retry handling
-            error = str(exc)[:500]
-            rem.last_error = error
-            if rem.retry_count >= rem.max_retries:
-                rem.status = ReminderStatus.FAILED
-                rem.next_retry_at = None
-                logger.warning(
-                    "Reminder %s failed after %d retries: %s",
-                    rem.id,
-                    rem.retry_count,
-                    error,
-                )
-            else:
-                rem.status = ReminderStatus.PENDING
-                # Exponential backoff: 2^retry_count * 15s, capped at 1 hour.
-                backoff = min(15 * (2 ** (rem.retry_count - 1)), 3600)
-                rem.next_retry_at = now + timedelta(seconds=backoff)
-                logger.warning(
-                    "Reminder %s attempt %d failed, retry in %ss: %s",
-                    rem.id,
-                    rem.retry_count,
-                    backoff,
-                    error,
-                )
+        except TelegramRetryAfter as exc:
+            retry_after = max(int(getattr(exc, "retry_after", 0) or 0), 1)
+            self._retry_or_fail(
+                rem,
+                now,
+                f"Telegram rate limited: retry after {retry_after}s.",
+                retry_after=retry_after,
+            )
+        except (TelegramForbiddenError, TelegramBadRequest) as exc:
+            # Blocked bot or invalid chat: no point retrying later.
+            self._fail(rem, str(exc))
+        except TelegramAPIError as exc:
+            self._retry_or_fail(rem, now, str(exc))
+        except Exception as exc:  # noqa: BLE001 - retry transient failures
+            self._retry_or_fail(rem, now, str(exc))
 
 __all__ = ["ReminderWorker", "reminder_message_text", "reminder_keyboard"]
