@@ -7,7 +7,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chronomate}
       POSTGRES_DB: ${POSTGRES_DB:-chronomate}
     ports:
-      - "5433:5432"
+      # Only bind to the loopback interface of the host; the DB should not be
+      # reachable from other machines.
+      - "127.0.0.1:5433:5432"
     volumes:
       - chronomate_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -19,6 +21,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # No published ports: Redis is only reachable inside the compose network.
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -43,6 +46,16 @@ services:
       - chronomate_uploads:/var/lib/chronomate/uploads
     command: >
       sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health',timeout=3).status==200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   bot:
     build:
