@@ -39,6 +39,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url="/redoc" if settings.APP_ENV != "production" else None,
         lifespan=lifespan,
     )
+    app.state.settings = settings
 
     # CORS is added first so the request-context middleware wraps it (and adds
     # request IDs / security headers to preflight responses too).

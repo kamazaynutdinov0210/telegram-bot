@@ -302,6 +302,33 @@ async def _empty_receive() -> Message:
     return {"type": "http.request", "body": b"", "more_body": False}
 
 
+def _error_response(
+    status_code: int,
+    content: dict[str, object],
+    request_id: str,
+    *,
+    settings: Settings | None = None,
+    extra_headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    """Build a consistent error response with correlation + security headers."""
+    response = JSONResponse(status_code=status_code, content=content)
+    response.headers[REQUEST_ID_HEADER] = request_id
+    for name, value in _SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if settings is not None and settings.APP_ENV.lower() == "production":
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains",
+        )
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'none'; frame-ancestors 'none'",
+        )
+    for key, value in (extra_headers or {}).items():
+        response.headers.setdefault(key, value)
+    return response
+
+
 def _status_code_name(status_code: int) -> str:
     return {
         400: "bad_request",
@@ -325,12 +352,15 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, exc: StarletteHTTPException
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", "")
-        return JSONResponse(
+        settings = getattr(request.app.state, "settings", None)
+        return _error_response(
             status_code=exc.status_code,
             content=_error_payload(
                 exc.detail, _status_code_name(exc.status_code), request_id
             ),
-            headers=getattr(exc, "headers", None),
+            request_id=request_id,
+            settings=settings,
+            extra_headers=getattr(exc, "headers", None),
         )
 
     @app.exception_handler(RequestValidationError)
@@ -338,11 +368,12 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", "")
-        return JSONResponse(
+        return _error_response(
             status_code=422,
             content=_error_payload(
                 jsonable_encoder(exc.errors()), "validation_error", request_id
             ),
+            request_id=request_id,
         )
 
     @app.exception_handler(Exception)
@@ -350,15 +381,18 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, exc: Exception
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", "")
+        settings = getattr(request.app.state, "settings", None)
         logger.exception(
             "unhandled exception method=%s path=%s request_id=%s",
             request.method,
             request.url.path,
             request_id,
         )
-        return JSONResponse(
+        return _error_response(
             status_code=500,
             content=_error_payload(
                 "Internal server error.", "internal_error", request_id
             ),
+            request_id=request_id,
+            settings=settings,
         )
