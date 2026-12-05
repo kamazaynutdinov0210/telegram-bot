@@ -55,3 +55,14 @@ Decision: add a processing lease timestamp and only recover rows older than
 `REMINDER_PROCESSING_LEASE_SECONDS`; skip reminders whose item is deleted, completed
 or cancelled; honor Telegram `retry_after` for 429.
 Reason: removes cross-worker duplicate deliveries without pretending exactly-once.
+
+## D-008 — Reminder worker commits the delivery claim before sending
+
+Context: delivery ran inside a single transaction that committed after the Telegram call,
+and recovery reset any `processing` row.
+Decision: atomically claim due reminders (status + `processing_started_at`) and commit
+before sending; retries use the processing lease; item lifecycle and supersession checks
+gate delivery.
+Reason: avoids holding row locks during Telegram I/O and gives stale-claim recovery a
+meaningful lease window. Delivery stays at-least-once; duplicates are mitigated by
+re-checking item lifecycle before sending.

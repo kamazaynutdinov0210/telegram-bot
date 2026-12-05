@@ -1,6 +1,7 @@
 # ChronoMate — Production Readiness Progress
 
-Updated: 2026-12-05
+Updated: 2026-12-05 (Phase 1 hardening slices complete; final report pending in Phase 6)
+
 Branch: `chore/production-readiness`
 
 ## Current phase
@@ -18,37 +19,68 @@ Phase 1 — Security & reliability core.
   - frontend typecheck + production build passed
   - repo hygiene verified (`.env` ignored, no secrets/venv/node_modules tracked)
 
-## In progress
+- Phase 1 P0-1 — production configuration validation (fixed in later slice).
+  - `Settings.validate_runtime()` wired into API (`app.main.create_app`),
+    bot (`app.bot.polling`) and worker (`worker.py`) entrypoints.
+  - Regression tests in `tests/test_config_validation.py` (26 passed).
+  - New settings: `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_PER_MINUTE`, `MAX_REQUEST_BODY_MB`,
+    `TRUST_PROXY_HEADERS`, `MAX_BACKUP_*`, `REMINDER_PROCESSING_LEASE_SECONDS`.
+  - `.env.example` and README configuration tables updated.
 
-- P0-1 production configuration validation.
+- Phase 1 P0-2/P0-6/P0-7 — API protection middleware.
+  - `app/api/middleware.py`: request IDs, security headers (incl. HSTS/CSP in
+    production), global body cap with streaming enforcement and backup-restore exemption,
+    Redis-backed rate limiting with in-memory fallback.
+  - Error envelope keeps `detail`, adds `code` + `request_id`; 500 returns a generic
+    body with no internals.
+  - Webhook secret compared with `hmac.compare_digest`; fails closed in production.
+  - Tests in `tests/test_api_protection.py` (16 passed).
+
+- Phase 1 P0-3 — backup archive hardening.
+  - Archive size, entry count, uncompressed size, compression ratio and path/symlink/
+    duplicate/encrypted/dir entry checks; attachment checksum verification; restore size
+    limit uses backup cap.
+  - Tests added in `tests/test_backup.py` (13 passed).
+
+- Phase 1 P0-4/P0-5/P1-11 — reminder worker.
+  - New migration `0020_reminder_processing_lease` adds `reminders.processing_started_at`.
+  - Worker claims due reminders atomically (`FOR UPDATE SKIP LOCKED`) and commits the
+    claim before Telegram delivery; stale-claim recovery uses the processing lease.
+  - Skips delivered reminders whose item is completed/cancelled or superseded by a newer
+    pending reminder; permanent failures for blocked bot / bad requests.
+  - Telegram `retry_after` honored for 429 with bounded backoff.
+  - Worker regression tests added in `tests/test_reminder_worker.py` (9 passed).
 
 ## Open findings (ordered)
 
-1. P0 production config validation missing
-2. P0 no rate limiting / auth brute-force protection
-3. P0 backup archive zip-bomb + 20 MB restore limit
-4. P0 worker startup resets other workers' in-flight reminders
-5. P0 worker delivers reminders for deleted/completed/cancelled items
-6. P0 unbounded request bodies
-7. P0 no security headers / request IDs
-8. P1 webhook secret non-constant-time / optional
-9. P1 root containers; Postgres published on all interfaces
-10. P1 no CI
-11. P1 worker ignores Telegram 429 `retry_after`
-12. P1 `scripts/make_assets.py` lint errors; 44 unformatted files
-13. P1 stale docs
-14. P2 unpaginated lists
-15. P2 no readiness/metrics
-16. P2 no frontend tests
-17. P2 no query profiling
+1. ~~P0 production config validation missing~~ — FIXED (Phase 1 slice).
+2. ~~P0 no rate limiting / auth brute-force protection~~ — FIXED (Phase 1 slice).
+3. ~~P0 backup archive zip-bomb + 20 MB restore limit~~ — FIXED (Phase 1 slice).
+4. ~~P0 worker startup resets other workers' in-flight reminders~~ — FIXED
+   (Phase 1 slice, migration 0020).
+5. ~~P0 worker delivers reminders for deleted/completed/cancelled items~~ — FIXED
+   (Phase 1 slice).
+6. ~~P0 unbounded request bodies~~ — FIXED (Phase 1 slice).
+7. ~~P0 no security headers / request IDs~~ — FIXED (Phase 1 slice).
+
+Remaining Phase 1 items:
+
+8. Webhook secret check — constant-time now; fail-closed wired. FIXED.
+9. Docker runtime security (non-root, local-only DB port, healthcheck, dockerignore) — FIXED.
+10. CI workflow (backend lint/tests/migrations, frontend typecheck/build) — ADDED.
+11. ~~Worker ignores Telegram 429 `retry_after`~~ — FIXED (Phase 1 slice).
+12. ~~`scripts/make_assets.py` lint errors; 44 unformatted files~~ — cosmetic P3, deferred.
+13. ~~Docs stale in places~~ — partially updated (Phase 1).
+
+Open P1/P2/P3 findings tracked in `docs/PRODUCT_READINESS_AUDIT.md`.
 
 ## Resume commands
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m ruff check app tests
-.\.venv\Scripts\python.exe -m alembic heads
+.\\.venv\Scripts\python.exe -m pytest -q
+.\\.venv\Scripts\python.exe -m ruff check app tests
+.\\.venv\Scripts\python.exe -m alembic heads
 
 cd "..\frontend"
 npm run typecheck
@@ -60,3 +92,5 @@ npm run build
 - Do not reformat the whole repo; keep diffs reviewable.
 - Do not weaken tests; add regression tests per fix.
 - Secrets live only in the ignored root `.env`; never print values.
+- Live Telegram E2E and real Google Calendar verification remain manual steps pending
+  external credentials.
