@@ -44,6 +44,42 @@ logger = logging.getLogger("chronomate.worker")
 # Telegram Bot API hard limits.
 TELEGRAM_MESSAGE_LIMIT = 4096
 _TELEGRAM_RETRY_BACKOFF_CAP_SECONDS = 3600
+_TELEGRAM_TEXT_LIMIT = 4096
+_TELEGRAM_CAPTION_LIMIT = 1024
+
+
+def _hhmm_to_minutes(value: str) -> int | None:
+    """Parse an ``HH:MM`` quiet-hours boundary into minutes since midnight."""
+    if not value:
+        return None
+    try:
+        hours, minutes = (int(p) for p in value.split(":", 1))
+    except (ValueError, TypeError):
+        return None
+    if not (0 <= hours <= 23 and 0 <= minutes <= 59):
+        return None
+    return hours * 60 + minutes
+
+
+def _within_quiet_hours(
+    start_value: str, end_value: str, *, tz_name: str | None = None
+) -> bool:
+    """Return True when the current local time falls inside quiet hours."""
+    start_minutes = _hhmm_to_minutes(start_value)
+    end_minutes = _hhmm_to_minutes(end_value)
+    if start_minutes is None or end_minutes is None or start_minutes == end_minutes:
+        return False
+    tz = None
+    try:
+        from zoneinfo import ZoneInfo
+
+        tz = ZoneInfo(tz_name) if tz_name else None
+    except Exception:  # noqa: BLE001 - fall back to UTC
+        tz = None
+    now = datetime.now(UTC)
+    now_local = now.astimezone(tz) if tz else now
+    now_minutes = now_local.hour * 60 + now_local.minute
+    return start_minutes <= now_minutes < end_minutes
 
 # ---------------------------------------------------------------------------
 # Message formatting
@@ -302,6 +338,19 @@ class ReminderWorker:
         if rem.status == ReminderStatus.SENT or rem.sent_at is not None:
             rem.status = ReminderStatus.SENT
             rem.processing_started_at = None
+            return
+
+        # Respect user notification preferences (reminders on + quiet hours).
+        prefs = user.notification_prefs if isinstance(user.notification_prefs, dict) else {}
+        if not bool(prefs.get("reminders_enabled", True)) or _within_quiet_hours(
+            str(prefs.get("quiet_hours_start") or ""),
+            str(prefs.get("quiet_hours_end") or ""),
+            tz_name=user.timezone,
+        ):
+            rem.status = ReminderStatus.CANCELLED
+            rem.processing_started_at = None
+            rem.next_retry_at = None
+            rem.last_error = "Suppressed by notification preferences."
             return
 
         # Skip reminders whose item was deleted (via status) or completed/cancelled.
