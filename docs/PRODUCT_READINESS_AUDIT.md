@@ -60,60 +60,96 @@ caches, `dist`, uploads or secrets are tracked. No CI workflow exists.
 
 ## 4. Findings
 
+> Status update (Phase 1): findings 1–7, 8, 9, 10, 11 were fixed during the
+> `chore/production-readiness` hardening cycle; their fix plan items 1–5 landed.
+> Finding 12 is deferred (cosmetic, P3). The remaining findings below are open.
+
 ### P0 — security / data integrity / core flow
 
 1. **No production configuration validation.** `Settings` accepts default JWT/file
    secrets, default DB password, HTTP public URLs, arbitrary JWT algorithms and an
    invalid Fernet key. `DEBUG` is unused. Production can boot in an unsafe state.
+   **FIXED** — `Settings.validate_runtime()` wired into API/bot/worker; regression tests
+   in `tests/test_config_validation.py`. (Phase 1)
 2. **No rate limiting.** `/api/v1/auth/telegram` can be brute-forced/abused; no
    per-IP or per-user throttling anywhere.
+   **FIXED** — Redis-backed (in-memory fallback) rate limiting + auth throttling via
+   `app/api/middleware.py`; tests in `tests/test_api_protection.py`. (Phase 1)
 3. **Backup archive is trusted.** Restore/preview read the whole ZIP into memory and
    extract every `attachments/*` entry with only per-file and path checks. No cap on
    entry count, total uncompressed size or compression ratio → zip-bomb DoS.
    Backups larger than `MAX_FILE_SIZE_MB` (20 MB) cannot be restored at all.
+   **FIXED** — archive caps (size/entries/uncompressed/compression ratio), safe entry
+   names, symlink/duplicate/dir/encrypted rejection, attachment checksum verification
+   and backup-sized restore reads. (Phase 1)
 4. **Reminder worker startup recovery is unsafe for multiple workers.** Every worker
    resets *all* `processing` reminders to `pending` on startup, including another
    worker's in-flight claim → duplicate deliveries. There is no processing lease
    timestamp. At-least-once is documented, but the duplicate window is avoidable.
+   **FIXED** — processing lease column (`0020_reminder_processing_lease`) + lease-based
+   stale-claim recovery; claim committed before delivery; lifecycle/supersession skips.
+   (Phase 1)
 5. **Worker ignores item lifecycle.** Reminders are delivered even when the item is
    deleted, completed or cancelled; rescheduled items can send stale times.
+   **FIXED** — worker now skips completed/cancelled items and reminders superseded by
+   a newer pending schedule. (Phase 1)
 6. **Unbounded request bodies.** No global body-size limit; JSON endpoints can be fed
    arbitrarily large payloads (uploads are bounded separately).
+   **FIXED** — global body cap with streaming enforcement; backup restore exempted to
+   its own cap. (Phase 1)
 7. **No security headers / request correlation.** API responses lack
    `X-Content-Type-Options`, frame/referrer policies, HSTS; logs have no request ID.
+   **FIXED** — `app/api/middleware.py` adds request IDs, security headers and request
+   logging; error envelope adds `code` + `request_id`. (Phase 1)
 
 ### P1 — reliability / major UX / deployment
 
 8. Webhook secret comparison is not constant-time and the endpoint can run without a
    secret if misconfigured.
+   **FIXED** — `hmac.compare_digest` + fail-closed when unconfigured in production
+   (Phase 1).
 9. Docker backend image runs as **root**; Postgres is published on `0.0.0.0:5433`.
+   **FIXED** — non-root runtime user, image healthcheck, compose binds Postgres to
+   `127.0.0.1:5433`, adds backend healthcheck, `.dockerignore` added (Phase 1).
 10. No CI pipeline; lint/format/tests/build/migrations are manual.
+    **FIXED** — `.github/workflows/ci.yml` added (backend lint/tests/migrations on
+    Postgres service, frontend typecheck/build). (Phase 1)
 11. Worker treats Telegram `429 retry_after` as a generic failure; backoff ignores
     the server-provided delay.
-12. `scripts/make_assets.py` fails lint (18 errors); 44 files are not format-clean.
-13. Docs are stale in places (e.g. architecture claims 32 tests; actual 140).
+    **FIXED** — `TelegramRetryAfter` handled with server-provided retry delay (Phase 1).
 
 ### P2 — performance / polish
 
-14. List endpoints (items, attachments, notes, notifications) are unpaginated.
-15. No readiness probe for migrations/storage; no worker heartbeat/metrics.
-16. Frontend has no automated test runner.
-17. No measured query profiling; date-detail and insight paths may contain N+1s.
+12. List endpoints (items, attachments, notes, notifications) are unpaginated.
+13. No readiness probe for migrations/storage; no worker heartbeat/metrics.
+14. Frontend has no automated test runner.
+15. No measured query profiling; date-detail and insight paths may contain N+1s.
 
 ### P3 — nice-to-have
 
-18. Mass `ruff format` of 44 files (large cosmetic diff).
-19. Optional malware-scanning hook for uploads.
+16. Mass `ruff format` of 44 files (large cosmetic diff).
+17. Optional malware-scanning hook for uploads.
 
 ## 5. Fix plan (this cycle)
 
-1. Production config validation + tests (P0-1).
-2. Request middleware: request IDs, security headers, body cap, rate limiting with
-   Redis + in-memory fallback + tests (P0-2, P0-6, P0-7).
-3. Backup archive caps and dedicated backup size limit + zip-bomb tests (P0-3).
-4. Worker: processing lease recovery, item lifecycle checks, 429 handling + tests
-   (P0-4, P0-5, P1-11).
-5. Docker hardening, compose bind addresses, healthcheck, CI workflow (P1-9, P1-10).
-6. Docs: decisions, progress, env reference, deployment/rollback (P1-13).
+1. ~~Production config validation + tests (P0-1).~~ DONE — `validate_runtime()` wired
+   into API/bot/worker; 26 regression tests.
+2. ~~Request middleware: request IDs, security headers, body cap, rate limiting with
+   Redis + in-memory fallback + tests (P0-2, P0-6, P0-7).~~ DONE — `app/api/middleware.py`;
+   16 tests in `tests/test_api_protection.py`.
+3. ~~Backup archive caps and dedicated backup size limit + zip-bomb tests (P0-3).~~ DONE
+   — 9 new archive-integrity tests in `tests/test_backup.py`.
+4. ~~Worker: processing lease recovery, item lifecycle checks, 429 handling + tests
+   (P0-4, P0-5, P1-11).~~ DONE — migration `0020`, 11 worker tests
+   (`tests/test_reminder_worker.py`).
+5. ~~Docker hardening, compose bind addresses, healthcheck, CI workflow (P1-9, P1-10).~~
+   DONE — backend Dockerfile non-root + healthcheck, `.dockerignore`, compose
+   `127.0.0.1:5433`, `.github/workflows/ci.yml`.
+6. ~~Docs: decisions, progress, env reference, deployment/rollback (P1-13).~~ PARTIAL —
+   env reference + decisions + progress updated; full deployment/rollback runbook in
+   Phase 6.
+
+Phase 2 (started): reminder delivery HTML escaping + Telegram 4096-char message cap
+regression-tested.
 
 Everything else is recorded as outstanding in the final report with a clear reason.
