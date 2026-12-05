@@ -187,6 +187,30 @@ async def test_rate_limiter_falls_back_when_redis_unreachable(
     await limiter.close()
 
 
+async def test_unhandled_error_returns_generic_envelope(
+    test_settings: Settings, db_session: AsyncSession, monkeypatch
+) -> None:
+    app = create_app(test_settings)
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_settings] = lambda: test_settings
+
+    @app.get("/api/v1/_boom", include_in_schema=False)
+    async def _boom() -> dict[str, str]:
+        raise RuntimeError("internal secret db password hunter2")
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://testserver",
+    ) as client:
+        response = await client.get("/api/v1/_boom")
+    assert response.status_code == 500
+    body = response.json()
+    assert body["detail"] == "Internal server error."
+    assert body["code"] == "internal_error"
+    assert body["request_id"] == response.headers["X-Request-ID"]
+    assert "hunter2" not in response.text
+
+
 def test_client_ip_trusts_forwarded_header_only_when_enabled() -> None:
     scope = {
         "type": "http",

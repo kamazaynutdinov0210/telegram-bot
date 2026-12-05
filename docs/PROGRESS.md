@@ -6,7 +6,7 @@ Branch: `chore/production-readiness`
 
 ## Current phase
 
-Phase 1 — Security & reliability core.
+Phase 2 — Functional completeness (started; first slice landed).
 
 ## Completed
 
@@ -50,6 +50,11 @@ Phase 1 — Security & reliability core.
     pending reminder; permanent failures for blocked bot / bad requests.
   - Telegram `retry_after` honored for 429 with bounded backoff.
   - Worker regression tests added in `tests/test_reminder_worker.py` (9 passed).
+
+- Phase 2 (first slice) — reminder message escaping + Telegram length.
+  - Reminder text now HTML-escapes user-provided title/course (no raw `<b>` injection).
+  - Reminder text is bounded to Telegram's 4096-char message limit.
+  - Regression tests added (escaping + truncation; worker suite now 11 tests).
 
 ## Open findings (ordered)
 
