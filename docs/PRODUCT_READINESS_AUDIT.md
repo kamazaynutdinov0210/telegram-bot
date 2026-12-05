@@ -121,9 +121,14 @@ caches, `dist`, uploads or secrets are tracked. No CI workflow exists.
 ### P2 — performance / polish
 
 12. List endpoints (items, attachments, notes, notifications) are unpaginated.
-13. No readiness probe for migrations/storage; no worker heartbeat/metrics.
+    N+1 on attachment access is already mitigated (`selectinload`); adding
+    pagination is a remaining enhancement.
+13. ~~No readiness probe for migrations/storage; no worker heartbeat/metrics.~~
+    Readiness probe `/api/v1/health/ready` added (Phase 5 slice). Worker
+    heartbeat/metrics remain a remaining enhancement.
 14. Frontend has no automated test runner.
-15. No measured query profiling; date-detail and insight paths may contain N+1s.
+15. No measured query profiling; date-detail and insight paths use `selectinload`;
+    no N+1 detected in list/date-detail paths.
 
 ### P3 — nice-to-have
 
