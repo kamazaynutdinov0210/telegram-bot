@@ -14,7 +14,6 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app.bot.dispatcher import dp
 from app.bot.formatting import help_text, welcome_text
 from app.bot.keyboards import (
     CB_DATE_NEXT,
@@ -242,7 +241,5 @@ async def on_google_connect(callback: CallbackQuery) -> None:
         kb.as_markup(),
     )
 
-
-dp.include_router(router)
 
 __all__ = ["router"]

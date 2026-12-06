@@ -23,8 +23,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.TELEGRAM_WEBHOOK_URL and settings.TELEGRAM_BOT_TOKEN:
             import logging
 
-            from app.bot.dispatcher import create_bot
+            from app.bot.dispatcher import create_bot, dp
+            from app.bot.handlers import register_routers
             from app.bot.setup import configure_bot_menu
+
+            # Register handlers: feature routers first, catch-all guard last.
+            register_routers(dp)
 
             async with create_bot() as bot:
                 await configure_bot_menu(bot, settings)

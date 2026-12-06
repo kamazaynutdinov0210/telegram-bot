@@ -10,7 +10,6 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.dispatcher import dp
 from app.bot.formatting import category_card_text, help_text, welcome_text
 from app.bot.keyboards import (
     category_keyboard,
@@ -295,8 +294,5 @@ async def cmd_settings(message: Message) -> None:
         keyboard=category_keyboard("settings"),
     )
 
-
-# Register this router with the dispatcher
-dp.include_router(router)
 
 __all__ = ["router"]

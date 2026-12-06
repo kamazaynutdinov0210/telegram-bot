@@ -12,8 +12,8 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from app.bot import handlers  # noqa: F401 - registers routers with dp
 from app.bot.dispatcher import bot, dp
+from app.bot.handlers import register_routers
 from app.bot.setup import configure_bot_menu
 from app.core.config import get_settings
 
@@ -24,6 +24,9 @@ logging.basicConfig(
 logger = logging.getLogger("chronomate.bot")
 
 settings = get_settings()
+
+# Register handlers: feature routers first, catch-all guard last.
+register_routers(dp)
 
 
 async def on_startup() -> None:

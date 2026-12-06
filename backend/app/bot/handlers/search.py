@@ -8,7 +8,6 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from app.bot.dispatcher import dp
 from app.bot.service import BotService
 from app.core.config import get_settings
 from app.db.session import AsyncSessionLocal
@@ -55,7 +54,5 @@ async def cmd_search(message: Message) -> None:
 
     await message.answer(search_text(result, query))
 
-
-dp.include_router(router)
 
 __all__ = ["router", "search_text"]

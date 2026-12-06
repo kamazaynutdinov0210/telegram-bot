@@ -17,7 +17,6 @@ Usage::
 
 from __future__ import annotations
 
-import asyncio
 import sys
 import time
 from dataclasses import dataclass
@@ -44,7 +43,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.bot.dispatcher import create_dispatcher
+from app.bot.dispatcher import create_dispatcher, dp  # global singleton
 from app.core.config import Settings, get_settings
 from app.db.base import Base
 
@@ -129,7 +128,14 @@ class FakeBot(Bot):
 
 @dataclass
 class DispatcherHarness:
-    """Holds a real Dispatcher, fake Bot, and test DB session factory."""
+    """Holds the global Dispatcher (populated by handler imports), fake Bot,
+    and test DB session factory.
+
+    Handler modules call ``dp.include_router(router)`` at import time on the
+    global ``dp`` singleton from ``app.bot.dispatcher`` — exactly as
+    ``polling.py`` does.  So we import handlers (which populates the global
+    ``dp``) and then feed updates through that same ``dp``.
+    """
 
     bot: FakeBot
     dp: Dispatcher
@@ -175,13 +181,22 @@ class DispatcherHarness:
                 mod.AsyncSessionLocal = session_factory  # type: ignore[assignment]
 
         bot = FakeBot(settings.TELEGRAM_BOT_TOKEN)
-        dp = create_dispatcher()
+        # Use the global dp singleton that handler modules register on at
+        # import time (same as polling.py).
+        dispatcher = dp
 
         # Import handlers exactly as polling.py does — this registers all
-        # routers (and, with the current bug, the catch-all guard first).
+        # routers on the global dispatcher via register_routers(dp).
         from app.bot import handlers  # noqa: F401
+        from app.bot.handlers import register_routers  # type: ignore[import-found]
 
-        return cls(bot=bot, dp=dp)
+        # Guard: only register routers once across fixture re-uses.
+        # aiogram routers cannot be included twice on the same dispatcher.
+        if not getattr(dispatcher, "_chronomate_routers_registered", False):
+            register_routers(dispatcher)
+            dispatcher._chronomate_routers_registered = True
+
+        return cls(bot=bot, dp=dispatcher)
 
     # ------------------------------------------------------------------
     # Helpers

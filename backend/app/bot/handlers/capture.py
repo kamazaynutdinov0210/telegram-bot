@@ -13,7 +13,7 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.dispatcher import bot, dp
+from app.bot.dispatcher import bot
 from app.bot.keyboards import (
     CB_CAPTURE_CANCEL,
     CB_CAPTURE_CREATE,
@@ -300,7 +300,5 @@ async def on_clarify(message: Message, state: FSMContext) -> None:
     await state.update_data(draft=draft.to_dict())
     await _show_review(message, draft, data.get("file"))
 
-
-dp.include_router(router)
 
 __all__ = ["router", "capture_document", "CAPTURE_REVIEW", "CAPTURE_EDIT", "CAPTURE_CLARIFY"]

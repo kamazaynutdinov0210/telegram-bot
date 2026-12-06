@@ -18,8 +18,6 @@ import logging
 from aiogram import Router
 from aiogram.types import CallbackQuery
 
-from app.bot.dispatcher import dp
-
 router = Router()
 logger = logging.getLogger("chronomate.bot.callbacks")
 
@@ -58,7 +56,5 @@ async def on_unknown_callback(callback: CallbackQuery) -> None:
     except Exception:  # noqa: BLE001 - never propagate to the user
         logger.exception("Failed to answer unknown callback.")
 
-
-dp.include_router(router)
 
 __all__ = ["router", "is_valid_callback_data", "on_unknown_callback", "MAX_CALLBACK_DATA"]
