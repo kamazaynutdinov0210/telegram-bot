@@ -12,7 +12,6 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.dispatcher import dp
 from app.bot.formatting import (
     item_card_text,
 )
@@ -515,8 +514,5 @@ async def on_confirm_delete_text(message: Message, state: FSMContext) -> None:
         await svc.calendar.delete_item(user, UUID(item_id))
     await message.answer("🗑️ Item deleted.", reply_markup=main_menu_keyboard())
 
-
-# Register this router with the dispatcher
-dp.include_router(router)
 
 __all__ = ["router"]

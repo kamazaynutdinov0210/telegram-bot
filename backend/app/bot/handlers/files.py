@@ -9,7 +9,7 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.dispatcher import bot, dp
+from app.bot.dispatcher import bot
 from app.bot.keyboards import (
     CB_ATTACH_BACK_ITEM,
     CB_ATTACH_DELETE,
@@ -299,8 +299,5 @@ async def on_attach_back_item(callback: CallbackQuery) -> None:
     # Handled generically by the item:view router below; kept for clarity.
     await callback.answer()
 
-
-# Register this router with the dispatcher
-dp.include_router(router)
 
 __all__ = ["router"]

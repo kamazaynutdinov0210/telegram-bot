@@ -9,7 +9,6 @@ from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder, InlineKeyboardMarkup
 
-from app.bot.dispatcher import dp
 from app.bot.service import BotService
 from app.core.config import get_settings
 from app.db.session import AsyncSessionLocal
@@ -89,7 +88,5 @@ async def on_check_in(callback: CallbackQuery) -> None:
     except Exception:  # noqa: BLE001 - stale press
         pass
 
-
-dp.include_router(router)
 
 __all__ = ["router", "CB_CHECK", "habits_text", "habits_keyboard"]

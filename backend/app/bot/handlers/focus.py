@@ -8,7 +8,6 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app.bot.dispatcher import dp
 from app.bot.formatting import focus_session_text
 from app.bot.keyboards import (
     CB_FOCUS_CANCEL,
@@ -165,7 +164,5 @@ async def on_focus_action(callback: CallbackQuery) -> None:
         await _show_active(callback.message, session)
     await callback.answer("Updated")
 
-
-dp.include_router(router)
 
 __all__ = ["router"]

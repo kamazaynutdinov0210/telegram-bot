@@ -8,7 +8,6 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder, InlineKeyboardMarkup
 
-from app.bot.dispatcher import dp
 from app.bot.keyboards import CB_DEADLINE_DISMISS, main_menu_keyboard
 from app.bot.service import BotService
 from app.core.config import get_settings
@@ -104,7 +103,5 @@ async def on_dismiss(callback: CallbackQuery) -> None:
         pass
     await callback.answer("Warning dismissed")
 
-
-dp.include_router(router)
 
 __all__ = ["router", "build_deadline_report"]

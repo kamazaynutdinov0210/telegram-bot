@@ -13,7 +13,6 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.dispatcher import dp
 from app.bot.formatting import (
     category_card_text,
     focus_session_text,
@@ -1014,8 +1013,6 @@ async def on_hub_search_text(message: Message, state: FSMContext) -> None:
             return
     await message.answer(search_text(result, query), reply_markup=category_keyboard("library"))
 
-
-dp.include_router(router)
 
 __all__ = [
     "router",
