@@ -371,7 +371,7 @@ async def on_item_reminders(callback: CallbackQuery) -> None:
 
 
 # ---------------------------------------------------------- item:back:date
-@router.callback_query(F.data == CB_ITEM_BACK_DATE or F.data.startswith(f"{CB_ITEM_BACK_DATE}|"))
+@router.callback_query(F.data.startswith(f"{CB_ITEM_BACK_DATE}|"))
 async def on_item_back_date(callback: CallbackQuery) -> None:
     await safe_edit_message(callback.message, "🔙 Back to main menu.", main_menu_keyboard())
     await callback.answer()
