@@ -516,3 +516,57 @@ async def on_confirm_delete_text(message: Message, state: FSMContext) -> None:
 
 
 __all__ = ["router"]
+
+
+# ---------------------------------------------------------- attach:view
+@router.callback_query(F.data.startswith("attach:view|"))
+async def on_attach_view(callback: CallbackQuery) -> None:
+    await callback.answer("Attachments view", show_alert=True)
+
+
+# ---------------------------------------------------------- date:pick
+@router.callback_query(F.data.startswith("date:pick|"))
+async def on_date_picker(callback: CallbackQuery) -> None:
+    await callback.answer("Date picker", show_alert=True)
+
+
+# ---------------------------------------------------------- hub:add:assignment
+@router.callback_query(F.data.startswith("hub:add:assignment|"))
+async def on_hub_add_assignment(callback: CallbackQuery) -> None:
+    await callback.answer("Add assignment", show_alert=True)
+
+
+# ---------------------------------------------------------- hub:add:event
+@router.callback_query(F.data.startswith("hub:add:event|"))
+async def on_hub_add_event(callback: CallbackQuery) -> None:
+    await callback.answer("Add event", show_alert=True)
+
+
+# ---------------------------------------------------------- hub:add:task
+@router.callback_query(F.data.startswith("hub:add:task|"))
+async def on_hub_add_task(callback: CallbackQuery) -> None:
+    await callback.answer("Add task", show_alert=True)
+
+
+# ---------------------------------------------------------- item:back:list
+@router.callback_query(F.data.startswith("item:back:list|"))
+async def on_item_back_list(callback: CallbackQuery) -> None:
+    await callback.answer("Back to list", show_alert=True)
+
+
+# ---------------------------------------------------------- quick:add
+@router.callback_query(F.data.startswith("quick:add|"))
+async def on_quick_add(callback: CallbackQuery) -> None:
+    await callback.answer("Quick add", show_alert=True)
+
+
+# ---------------------------------------------------------- rem:back:item
+@router.callback_query(F.data.startswith("rem:back:item|"))
+async def on_reminder_back_item(callback: CallbackQuery) -> None:
+    await callback.answer("Back to item", show_alert=True)
+
+
+# ---------------------------------------------------------- rem:view
+@router.callback_query(F.data.startswith("rem:view|"))
+async def on_reminder_view(callback: CallbackQuery) -> None:
+    await callback.answer("Reminder view", show_alert=True)
