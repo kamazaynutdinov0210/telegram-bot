@@ -1,14 +1,45 @@
+# Secrets — never commit real credentials (template .env.example is tracked)
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Local tunnel / runtime artifacts
+backend_url.txt
+*.log
+
+# Python
 .venv/
+venv/
 __pycache__/
 *.pyc
 *.pyo
-*.db
-*.sqlite3
+*.pyd
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Databases & local data (never commit a live DB)
+*.db
+*.sqlite3
+
+# Node / frontend build output
+node_modules/
 dist/
 build/
-node_modules/
 *.tsbuildinfo
+
+# User uploads & generated backups
 uploads/
+*.zip
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

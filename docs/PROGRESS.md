@@ -110,7 +110,7 @@ Open P1/P2/P3 findings tracked in `docs/PRODUCT_READINESS_AUDIT.md`.
 ## Resume commands
 
 ```powershell
-cd "C:\Users\ASUS\Downloads\Telegram Bot project\backend"
+cd backend
 .\\.venv\Scripts\python.exe -m pytest -q
 .\\.venv\Scripts\python.exe -m ruff check app tests
 .\\.venv\Scripts\python.exe -m alembic heads

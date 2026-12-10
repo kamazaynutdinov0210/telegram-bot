@@ -37,7 +37,7 @@ Started: 2026-12-06
 ## Resume commands
 
 ```powershell
-cd "C:\Users\ASUS\Downloads\Telegram Bot project\backend"
+cd backend
 \.\\.venv\Scripts\python.exe -m pytest tests/ --tb=short -q 2>&1 | tail -3
 \.\\.venv\Scripts\python.exe -m ruff check app tests
 ```
