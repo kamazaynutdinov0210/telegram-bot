@@ -195,7 +195,7 @@ Additional docs: [`docs/continuation-audit.md`](docs/continuation-audit.md),
 cd backend
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"            # or: uv sync
+uv sync                            # runtime + dev deps from uv.lock (pip: `pip install .` installs runtime deps only)
 ```
 
 Create `.env` at the project root (the backend reads `.env` from its working directory — copy it there too, or export variables).

@@ -1,9 +1,17 @@
 import hashlib
 import hmac
 import json
+import os
 import time
 import urllib.parse
 from collections.abc import AsyncGenerator
+
+# Test isolation: never let a developer's .env (or the localhost default in
+# app.core.config) make tests talk to a real Redis. The global bot dispatcher
+# singleton is built from get_settings() at import time, before fixtures run,
+# so REDIS_URL must be neutralised in the environment up front. Tests that
+# exercise the Redis rate-limit backend pass REDIS_URL explicitly.
+os.environ.setdefault("REDIS_URL", "")
 
 import pytest
 import pytest_asyncio
