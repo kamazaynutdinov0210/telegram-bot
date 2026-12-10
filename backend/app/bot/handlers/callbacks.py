@@ -16,7 +16,13 @@ from app.bot.formatting import (
     item_card_text,
 )
 from app.bot.keyboards import (
+    CB_ATTACH_VIEW,
+    CB_DATE_PICKER,
+    CB_HUB_ADD_ASSIGNMENT,
+    CB_HUB_ADD_EVENT,
+    CB_HUB_ADD_TASK,
     CB_ITEM_BACK_DATE,
+    CB_ITEM_BACK_LIST,
     CB_ITEM_COMPLETE,
     CB_ITEM_DELETE,
     CB_ITEM_EDIT,
@@ -25,8 +31,11 @@ from app.bot.keyboards import (
     CB_ITEM_RESCHEDULE,
     CB_ITEM_VIEW,
     CB_ITEM_WORKSPACE,
+    CB_QUICK_ADD,
+    CB_REMINDER_BACK_ITEM,
     CB_REMINDER_CANCEL,
     CB_REMINDER_SNOOZE,
+    CB_REMINDER_VIEW,
     item_card_keyboard,
     item_reminder_keyboard,
     main_menu_keyboard,
@@ -518,55 +527,63 @@ async def on_confirm_delete_text(message: Message, state: FSMContext) -> None:
 __all__ = ["router"]
 
 
+# ---------------------------------------------------------- placeholder handlers
+# The 9 callbacks below are rendered by keyboards but have no real flow yet.
+# These placeholder handlers answer with an alert so the buttons are not dead
+# (tests/bot/test_dead_callbacks.py scans for f"{CB_CONST}|" registrations).
+# TODO(bot): replace each placeholder with the real flow (or remove the
+# corresponding keyboard buttons).
+
+
 # ---------------------------------------------------------- attach:view
-@router.callback_query(F.data.startswith("attach:view|"))
+@router.callback_query(F.data.startswith(f"{CB_ATTACH_VIEW}|"))
 async def on_attach_view(callback: CallbackQuery) -> None:
     await callback.answer("Attachments view", show_alert=True)
 
 
 # ---------------------------------------------------------- date:pick
-@router.callback_query(F.data.startswith("date:pick|"))
+@router.callback_query(F.data.startswith(f"{CB_DATE_PICKER}|"))
 async def on_date_picker(callback: CallbackQuery) -> None:
     await callback.answer("Date picker", show_alert=True)
 
 
 # ---------------------------------------------------------- hub:add:assignment
-@router.callback_query(F.data.startswith("hub:add:assignment|"))
+@router.callback_query(F.data.startswith(f"{CB_HUB_ADD_ASSIGNMENT}|"))
 async def on_hub_add_assignment(callback: CallbackQuery) -> None:
     await callback.answer("Add assignment", show_alert=True)
 
 
 # ---------------------------------------------------------- hub:add:event
-@router.callback_query(F.data.startswith("hub:add:event|"))
+@router.callback_query(F.data.startswith(f"{CB_HUB_ADD_EVENT}|"))
 async def on_hub_add_event(callback: CallbackQuery) -> None:
     await callback.answer("Add event", show_alert=True)
 
 
 # ---------------------------------------------------------- hub:add:task
-@router.callback_query(F.data.startswith("hub:add:task|"))
+@router.callback_query(F.data.startswith(f"{CB_HUB_ADD_TASK}|"))
 async def on_hub_add_task(callback: CallbackQuery) -> None:
     await callback.answer("Add task", show_alert=True)
 
 
 # ---------------------------------------------------------- item:back:list
-@router.callback_query(F.data.startswith("item:back:list|"))
+@router.callback_query(F.data.startswith(f"{CB_ITEM_BACK_LIST}|"))
 async def on_item_back_list(callback: CallbackQuery) -> None:
     await callback.answer("Back to list", show_alert=True)
 
 
 # ---------------------------------------------------------- quick:add
-@router.callback_query(F.data.startswith("quick:add|"))
+@router.callback_query(F.data.startswith(f"{CB_QUICK_ADD}|"))
 async def on_quick_add(callback: CallbackQuery) -> None:
     await callback.answer("Quick add", show_alert=True)
 
 
 # ---------------------------------------------------------- rem:back:item
-@router.callback_query(F.data.startswith("rem:back:item|"))
+@router.callback_query(F.data.startswith(f"{CB_REMINDER_BACK_ITEM}|"))
 async def on_reminder_back_item(callback: CallbackQuery) -> None:
     await callback.answer("Back to item", show_alert=True)
 
 
 # ---------------------------------------------------------- rem:view
-@router.callback_query(F.data.startswith("rem:view|"))
+@router.callback_query(F.data.startswith(f"{CB_REMINDER_VIEW}|"))
 async def on_reminder_view(callback: CallbackQuery) -> None:
     await callback.answer("Reminder view", show_alert=True)

@@ -41,3 +41,13 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 ignore = ["B008"]
+
+# Packaging: only the `app` package ships in the wheel. Without this,
+# setuptools flat-layout auto-discovery fails on ['app', 'alembic']
+# and `pip install .` (used by CI/Docker users) errors out.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]

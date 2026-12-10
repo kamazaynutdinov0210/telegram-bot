@@ -23,11 +23,9 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
-import pytest
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.methods import TelegramMethod
 from aiogram.types import (
     CallbackQuery,
@@ -43,8 +41,8 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.bot.dispatcher import create_dispatcher, dp  # global singleton
-from app.core.config import Settings, get_settings
+from app.bot.dispatcher import dp  # global singleton
+from app.core.config import Settings
 from app.db.base import Base
 
 TEST_BOT_TOKEN = "123456789:ABCdefGHIjklMNOpqrSTUvwxYZ"
@@ -141,7 +139,7 @@ class DispatcherHarness:
     dp: Dispatcher
 
     @classmethod
-    async def create(cls, settings: Settings | None = None) -> "DispatcherHarness":
+    async def create(cls, settings: Settings | None = None) -> DispatcherHarness:
         if settings is None:
             settings = Settings(
                 APP_ENV="test",
@@ -149,6 +147,11 @@ class DispatcherHarness:
                 DATABASE_URL="sqlite+aiosqlite:///:memory:",
                 DATABASE_SYNC_URL="sqlite:///:memory:",
                 RATE_LIMIT_ENABLED=False,
+                # Force in-memory FSM storage in tests: the global dispatcher
+                # singleton is built from get_settings(), whose REDIS_URL
+                # default points at localhost — a fresh clone/CI has no Redis
+                # there and feed_update() would try to connect.
+                REDIS_URL="",
                 FILE_STORAGE_ROOT="/tmp/chronomate_test_uploads",
             )
 
