@@ -27,7 +27,6 @@ CB_ITEM_REMINDERS = "item:reminders"
 CB_ITEM_WORKSPACE = "item:workspace"
 CB_ITEM_FILES = "item:files"
 CB_ITEM_BACK_DATE = "item:back:date"
-CB_ITEM_BACK_LIST = "item:back:list"
 
 CB_ATTACH_VIEW = "attach:view"
 CB_ATTACH_DOWNLOAD = "attach:download"
@@ -38,19 +37,16 @@ CB_ATTACH_BACK_ITEM = "attach:back:item"
 CB_REMINDER_VIEW = "rem:view"
 CB_REMINDER_SNOOZE = "rem:snooze"
 CB_REMINDER_CANCEL = "rem:cancel"
-CB_REMINDER_BACK_ITEM = "rem:back:item"
 
 CB_DATE_TODAY = "date:today"
 CB_DATE_PREV = "date:prev"
 CB_DATE_NEXT = "date:next"
-CB_DATE_PICKER = "date:pick"
 
 CB_MAIN_MENU = "menu:main"
 CB_SETTINGS = "menu:settings"
 CB_SETTINGS_TZ = "settings:tz"
 CB_SETTINGS_GCAL = "settings:gcal"
 
-CB_QUICK_ADD = "quick:add"
 CB_QUICK_ADD_CONFIRM = "quick:add:confirm"
 CB_QUICK_ADD_CANCEL = "quick:add:cancel"
 
@@ -489,7 +485,6 @@ __all__ = [
     "CB_ITEM_WORKSPACE",
     "CB_ITEM_FILES",
     "CB_ITEM_BACK_DATE",
-    "CB_ITEM_BACK_LIST",
     "CB_ATTACH_VIEW",
     "CB_ATTACH_DOWNLOAD",
     "CB_ATTACH_RENAME",
@@ -498,16 +493,13 @@ __all__ = [
     "CB_REMINDER_VIEW",
     "CB_REMINDER_SNOOZE",
     "CB_REMINDER_CANCEL",
-    "CB_REMINDER_BACK_ITEM",
     "CB_DATE_TODAY",
     "CB_DATE_PREV",
     "CB_DATE_NEXT",
-    "CB_DATE_PICKER",
     "CB_MAIN_MENU",
     "CB_SETTINGS",
     "CB_SETTINGS_TZ",
     "CB_SETTINGS_GCAL",
-    "CB_QUICK_ADD",
     "CB_QUICK_ADD_CONFIRM",
     "CB_QUICK_ADD_CANCEL",
     "CB_CAPTURE_CREATE",

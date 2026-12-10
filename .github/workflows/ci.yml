@@ -66,3 +66,13 @@ jobs:
         run: npm run typecheck
       - name: Production build
         run: npm run build
+
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image (pinned uv + frozen lock)
+        run: docker build -t chronomate-backend:ci ./backend
+      - name: Build frontend image
+        run: docker build -t chronomate-frontend:ci ./frontend

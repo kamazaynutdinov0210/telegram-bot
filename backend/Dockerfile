@@ -1,15 +1,25 @@
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    UV_NO_PROGRESS=1 \
+    UV_LINK_MODE=copy \
+    VIRTUAL_ENV=/app/.venv \
+    PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
 
-# Never bake secrets into the image; runtime configuration comes from env/files.
-COPY pyproject.toml /app/pyproject.toml
-RUN uv pip install --system --no-cache -r pyproject.toml
+# Reproducible installs: pinned uv version + frozen uv.lock.
+# (Previously `uv pip install -r pyproject.toml` floated to latest versions.)
+COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /uvx /bin/
 
-COPY . /app
+# Dependency layer first (cached unless pyproject.toml/uv.lock change).
+# Never bake secrets into the image; runtime configuration comes from env/files.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+COPY . .
+RUN uv sync --frozen --no-dev
 
 RUN groupadd --system --gid 1000 chronomate \
     && useradd --system --uid 1000 --gid chronomate --create-home --home-dir /app chronomate \

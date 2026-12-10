@@ -307,6 +307,9 @@ class BotService:
     async def cancel_reminders(self, user: User, item_id: UUID) -> None:
         await self.calendar.cancel_reminders(user, item_id)
 
+    async def set_reminder(self, user: User, item_id: UUID, remind_at: datetime) -> None:
+        await self.calendar.set_reminder(user, item_id, remind_at)
+
     async def update_item(
         self,
         user: User,

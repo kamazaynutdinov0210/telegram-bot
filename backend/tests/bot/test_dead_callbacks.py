@@ -63,7 +63,7 @@ DECORATOR_STARTSWITH_FSTRING_RE = re.compile(
 DECORATOR_STARTSWITH_LITERAL_RE = re.compile(
     r'startswith\((["\'])(.*?)(?<!\\)\1\|'
 )
-DECORATOR_IN_RE = re.compile(r'F\.data\.in_\(\(([^)]*)\)\)')
+DECORATOR_IN_RE = re.compile(r"F\.data\.in_\((.+)\)\)\s*$", re.MULTILINE)
 
 
 def _resolve_constant(name: str) -> str | None:
@@ -107,13 +107,25 @@ def collect_handled_prefixes() -> set[str]:
             if ":" in body:
                 prefixes.add(body.split("|")[0])
 
-        # F.data.in_(tuple(...))
+        # F.data.in_(...)
         for m in DECORATOR_IN_RE.finditer(source):
             inner = m.group(1)
             for part in inner.split(","):
                 part = part.strip().strip('"').strip("'")
                 if ":" in part:
                     prefixes.add(part)
+                elif part in KEYBOARD_CONSTANTS:
+                    prefixes.add(KEYBOARD_CONSTANTS[part].split("|")[0])
+            # F.data.in_(tuple(_SOME_DICT)) — resolve the dict's keys, e.g.
+            # hubs.py registers hub:add:* via tuple(_ADD_TYPE_BY_CALLBACK).
+            for name in re.findall(r"tuple\(\s*([A-Z_]+)\s*\)", inner):
+                dict_re = re.compile(rf"^{re.escape(name)}\s*=\s*\{{(.*?)^\}}", re.M | re.S)
+                dict_match = dict_re.search(source)
+                if not dict_match:
+                    continue
+                for const_name in re.findall(r"([A-Z_]+)\s*:", dict_match.group(1)):
+                    if const_name in KEYBOARD_CONSTANTS:
+                        prefixes.add(KEYBOARD_CONSTANTS[const_name].split("|")[0])
 
     return prefixes
 
