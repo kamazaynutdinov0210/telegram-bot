@@ -483,6 +483,16 @@ class CalendarService:
         await self._cancel_pending_reminders(item.id)
         await self.db.commit()
 
+    async def set_reminder(self, user: User, item_id: UUID, remind_at: datetime) -> None:
+        """Set (replace) the item's pending reminder at ``remind_at``.
+
+        Ownership is enforced first; any previous pending reminder is
+        cancelled via ``_upsert_pending_reminder``.
+        """
+        item = await self.get_owned_item_or_404(user, item_id)
+        await self._upsert_pending_reminder(user.id, item.id, self._to_utc(remind_at))
+        await self.db.commit()
+
     async def _upsert_pending_reminder(
         self,
         user_id: UUID,

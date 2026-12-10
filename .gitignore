@@ -22,6 +22,7 @@ __pycache__/
 .mypy_cache/
 .coverage
 htmlcov/
+*.egg-info/
 
 # Databases & local data (never commit a live DB)
 *.db

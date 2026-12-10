@@ -15,6 +15,7 @@ from app.bot.keyboards import (
     CB_ATTACH_DELETE,
     CB_ATTACH_DOWNLOAD,
     CB_ATTACH_RENAME,
+    CB_ATTACH_VIEW,
     CB_ITEM_ATTACH,
     attachment_action_keyboard,
     item_attachment_keyboard,
@@ -24,6 +25,7 @@ from app.core.config import get_settings
 from app.core.security import sanitize_display_name
 from app.db.session import AsyncSessionLocal
 from app.models.user import User
+from app.services.attachment_service import _PREVIEWABLE_EXTENSIONS
 
 router = Router()
 settings = get_settings()
@@ -195,20 +197,27 @@ async def on_attaching_file(message: Message, state: FSMContext) -> None:
 # ---------------------------------------------------------------------------
 # Attachment action callbacks
 # ---------------------------------------------------------------------------
-@router.callback_query(F.data.startswith(f"{CB_ATTACH_DOWNLOAD}|"))
-async def on_attach_download(callback: CallbackQuery) -> None:
+async def _deliver_attachment(callback: CallbackQuery, *, preview: bool) -> None:
+    """Stream an owned private attachment back to the user via Telegram.
+
+    ``preview=True`` renders images as photos and labels the caption as a
+    preview; downloads always send the stored document.
+    """
     if not callback.data or not callback.from_user:
         await callback.answer()
         return
-    attachment_id = callback.data.split("|", 1)[1]
-    # Stream the private file back to the user via Telegram.
+    try:
+        attachment_id = UUID(callback.data.split("|", 1)[1])
+    except (IndexError, ValueError):
+        await callback.answer("❗ Invalid attachment.", show_alert=True)
+        return
     async with AsyncSessionLocal() as db:
         svc = BotService(db, settings)
         user = await svc.get_user_by_telegram_id(callback.from_user.id)
         if not user:
             await callback.answer("❗ User not found.", show_alert=True)
             return
-        att = await svc.attachments.repo.get_owned(user.id, UUID(attachment_id))
+        att = await svc.attachments.repo.get_owned(user.id, attachment_id)
         if not att:
             await callback.answer("❗ Attachment not found.", show_alert=True)
             return
@@ -220,15 +229,37 @@ async def on_attach_download(callback: CallbackQuery) -> None:
         except Exception:
             await callback.answer("❗ File unavailable on server.", show_alert=True)
             return
-        if att.telegram_file_id:
+        caption = f"👁️ {att.display_name}" if preview else f"📎 {att.display_name}"
+        is_image = att.mime_type.startswith("image/") or att.file_extension.lower() in {
+            "png",
+            "jpg",
+            "jpeg",
+            "webp",
+        }
+        if preview and is_image:
+            if att.telegram_file_id:
+                await callback.message.answer_photo(  # type: ignore[union-attr]
+                    att.telegram_file_id, caption=caption
+                )
+            else:
+                await callback.message.answer_photo(photo=path, caption=caption)  # type: ignore[union-attr]
+        elif att.telegram_file_id:
             await callback.message.answer_document(  # type: ignore[union-attr]
-                att.telegram_file_id, caption=f"📎 {att.display_name}"
+                att.telegram_file_id, caption=caption
             )
         else:
-            await callback.message.answer_document(  # type: ignore[union-attr]
-                document=path, caption=f"📎 {att.display_name}"
-            )
+            await callback.message.answer_document(document=path, caption=caption)  # type: ignore[union-attr]
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith(f"{CB_ATTACH_DOWNLOAD}|"))
+async def on_attach_download(callback: CallbackQuery) -> None:
+    await _deliver_attachment(callback, preview=False)
+
+
+@router.callback_query(F.data.startswith(f"{CB_ATTACH_VIEW}|"))
+async def on_attach_view(callback: CallbackQuery) -> None:
+    await _deliver_attachment(callback, preview=True)
 
 
 @router.callback_query(F.data.startswith(f"{CB_ATTACH_RENAME}|"))
@@ -265,7 +296,11 @@ async def on_renaming_attachment(message: Message, state: FSMContext) -> None:
         att = await svc.attachments.rename_attachment(user, UUID(attachment_id), message.text)
     await message.answer(
         f"✅ Renamed to <b>{att.display_name}</b>",
-        reply_markup=attachment_action_keyboard(att.id, att.item_id, previewable=att.previewable),
+        reply_markup=attachment_action_keyboard(
+            att.id,
+            att.item_id,
+            previewable=att.file_extension.lower() in _PREVIEWABLE_EXTENSIONS,
+        ),
     )
 
 

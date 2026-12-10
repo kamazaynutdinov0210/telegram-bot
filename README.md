@@ -93,10 +93,9 @@ Mini App (React) ──► FastAPI REST ─────────────�
 - **Reminders**: persistent, crash-recoverable, exponential-backoff retries, duplicate-safe
 - **Google Calendar**: OAuth 2.0 with Fernet-encrypted tokens, push/pull sync
 - **Themes**: light and dark, following Telegram's color scheme
-- **Extended features** (continuation phases): Smart Capture Inbox, assignment workspace,
+- **Extended features**: Smart Capture Inbox, assignment workspace,
   reminder-aware date detail, actionable reminder cards, deadline intelligence, recurring
-  schedules, focus mode, and token-based personalization — see
-  [`docs/continuation-roadmap.md`](docs/continuation-roadmap.md).
+  schedules, focus mode, and token-based personalization.
 
 New bot commands: `/deadlines`, `/focus`, `/app`, `/search`, `/backup`.
 New Mini App tabs: Search, Deadlines, Focus, Alerts, Backup, Style.
@@ -134,8 +133,7 @@ the Mini App is an optional supplement that opens into the selected workspace.
 See [`docs/design-system.md`](docs/design-system.md) and
 [`docs/bot-navigation.md`](docs/bot-navigation.md).
 
-Additional docs: [`docs/continuation-audit.md`](docs/continuation-audit.md),
-[`docs/database-schema.md`](docs/database-schema.md),
+Additional docs: [`docs/database-schema.md`](docs/database-schema.md),
 [`docs/security.md`](docs/security.md),
 [`docs/deployment.md`](docs/deployment.md),
 [`docs/backup-restore.md`](docs/backup-restore.md),
@@ -427,3 +425,9 @@ All three appear only when `TELEGRAM_MINI_APP_URL` is a public **HTTPS** URL.
 | Reminders not delivered | Worker must be running; verify `TELEGRAM_BOT_TOKEN`. |
 | File download 401 | Signed token expired (300s default) — reopen the item. |
 | Google connect fails | Verify redirect URI matches exactly in Google Console. |
+
+---
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).

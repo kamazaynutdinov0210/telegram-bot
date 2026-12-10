@@ -5,8 +5,10 @@ Callback data format: ``<action>|<uuid>`` (e.g. ``item:view|550e8400-e29b...``).
 
 from __future__ import annotations
 
+from datetime import datetime
 from html import escape
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -16,13 +18,7 @@ from app.bot.formatting import (
     item_card_text,
 )
 from app.bot.keyboards import (
-    CB_ATTACH_VIEW,
-    CB_DATE_PICKER,
-    CB_HUB_ADD_ASSIGNMENT,
-    CB_HUB_ADD_EVENT,
-    CB_HUB_ADD_TASK,
     CB_ITEM_BACK_DATE,
-    CB_ITEM_BACK_LIST,
     CB_ITEM_COMPLETE,
     CB_ITEM_DELETE,
     CB_ITEM_EDIT,
@@ -31,8 +27,6 @@ from app.bot.keyboards import (
     CB_ITEM_RESCHEDULE,
     CB_ITEM_VIEW,
     CB_ITEM_WORKSPACE,
-    CB_QUICK_ADD,
-    CB_REMINDER_BACK_ITEM,
     CB_REMINDER_CANCEL,
     CB_REMINDER_SNOOZE,
     CB_REMINDER_VIEW,
@@ -52,6 +46,7 @@ settings = get_settings()
 STATE_EDIT_ITEM = "editing_item"  # {"item_id": str} -> next text updates item
 STATE_RESCHEDULE = "rescheduling_item"  # {"item_id": str} -> next text sets date/time
 STATE_CONFIRM_DELETE = "confirm_delete_item"  # {"item_id": str}
+STATE_SET_REMINDER = "setting_reminder"  # {"item_id": str} -> next text sets remind_at
 
 
 def _parse_item_id(callback_data: str) -> UUID | None:
@@ -156,6 +151,49 @@ async def on_reminder_cancel(callback: CallbackQuery) -> None:
             await callback.answer("❗ Item not found or not yours.", show_alert=True)
             return
     await _safe_edit(callback, "🔕 Reminder cancelled for this item.")
+
+
+# -------------------------------------------------------------- rem:view
+@router.callback_query(F.data.startswith(f"{CB_REMINDER_VIEW}|"))
+async def on_reminder_view(callback: CallbackQuery, state: FSMContext) -> None:
+    """“Set reminder” button (shown when the item has no pending reminder).
+
+    Enters the set-reminder FSM: the next text message is parsed as the
+    reminder date/time by ``on_set_reminder_text``.
+    """
+    if not callback.from_user or not callback.data:
+        await callback.answer()
+        return
+    item_id = _parse_item_id(callback.data)
+    if not item_id:
+        await callback.answer("❗ Invalid item.", show_alert=True)
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(
+            telegram_id=callback.from_user.id,
+            username=callback.from_user.username,
+            first_name=callback.from_user.first_name,
+            last_name=callback.from_user.last_name,
+        )
+        item = await svc.get_owned_item_or_none(user, item_id)
+        if not item:
+            await callback.answer("❗ Item not found or not yours.", show_alert=True)
+            return
+        title = item.title
+    await state.set_state(STATE_SET_REMINDER)
+    await state.update_data(item_id=str(item_id))
+    await _safe_edit(
+        callback,
+        f"🔔 <b>Set reminder</b> for <b>{escape(title)}</b>\n\n"
+        "Send the reminder date and time, e.g.:\n"
+        "• <i>tomorrow 9am</i>\n"
+        "• <i>2026-12-10 14:00</i>\n"
+        "• <i>next Friday 5pm</i>\n\n"
+        "Send /cancel to abort.",
+        main_menu_keyboard(),
+    )
+    await callback.answer("Send the reminder date/time.")
 
 
 # -------------------------------------------------------------- item:files
@@ -497,6 +535,64 @@ async def on_reschedule_item_text(message: Message, state: FSMContext) -> None:
     )
 
 
+# ------------------------------------------------- free text: set reminder
+@router.message(F.state == STATE_SET_REMINDER)
+async def on_set_reminder_text(message: Message, state: FSMContext) -> None:
+    tg = message.from_user
+    if not tg or not message.text:
+        return
+    if message.text.strip().lower() in {"/cancel", "/start", "/menu"}:
+        await state.clear()
+        await message.answer("🔔 Reminder setup cancelled.", reply_markup=main_menu_keyboard())
+        return
+    data = await state.get_data()
+    item_id = data.get("item_id")
+    if not item_id:
+        await state.clear()
+        await message.answer("❗ Reminder session expired. Use the item card again.")
+        return
+    async with AsyncSessionLocal() as db:
+        svc = BotService(db, settings)
+        user = await svc.get_or_create_user(
+            telegram_id=tg.id,
+            username=tg.username,
+            first_name=tg.first_name,
+            last_name=tg.last_name,
+        )
+        item = await svc.get_owned_item_or_none(user, UUID(item_id))
+        if not item:
+            await state.clear()
+            await message.answer("❗ Item not found.")
+            return
+        title = item.title
+        from app.services.nlp_parser import parse_natural_language
+
+        parsed = parse_natural_language(message.text, tz_name=user.timezone or "UTC")
+        remind_at = parsed.item.start_at or parsed.item.due_at
+        if remind_at is None:
+            # Keep the FSM state so the user can retry with another phrasing.
+            await message.answer(
+                "❗ I couldn't find a date/time in that message. "
+                "Try e.g. <i>tomorrow 9am</i> or <i>next Friday 5pm</i>."
+            )
+            return
+        if remind_at.tzinfo is None:
+            remind_at = remind_at.replace(tzinfo=ZoneInfo(user.timezone or "UTC"))
+        if remind_at <= datetime.now(remind_at.tzinfo):
+            await message.answer(
+                "❗ That time is already past. Send a future date/time, "
+                "or /cancel to abort."
+            )
+            return
+        await svc.set_reminder(user, UUID(item_id), remind_at)
+    await state.clear()
+    await message.answer(
+        f"🔔 Reminder set for <b>{escape(title)}</b> at "
+        f"<b>{remind_at.strftime('%d %b %Y %H:%M')}</b>.",
+        reply_markup=item_reminder_keyboard(item_id, has_pending=True),
+    )
+
+
 # --------------------------------------------------- free text: confirm delete
 @router.message(F.state == STATE_CONFIRM_DELETE)
 async def on_confirm_delete_text(message: Message, state: FSMContext) -> None:
@@ -525,65 +621,3 @@ async def on_confirm_delete_text(message: Message, state: FSMContext) -> None:
 
 
 __all__ = ["router"]
-
-
-# ---------------------------------------------------------- placeholder handlers
-# The 9 callbacks below are rendered by keyboards but have no real flow yet.
-# These placeholder handlers answer with an alert so the buttons are not dead
-# (tests/bot/test_dead_callbacks.py scans for f"{CB_CONST}|" registrations).
-# TODO(bot): replace each placeholder with the real flow (or remove the
-# corresponding keyboard buttons).
-
-
-# ---------------------------------------------------------- attach:view
-@router.callback_query(F.data.startswith(f"{CB_ATTACH_VIEW}|"))
-async def on_attach_view(callback: CallbackQuery) -> None:
-    await callback.answer("Attachments view", show_alert=True)
-
-
-# ---------------------------------------------------------- date:pick
-@router.callback_query(F.data.startswith(f"{CB_DATE_PICKER}|"))
-async def on_date_picker(callback: CallbackQuery) -> None:
-    await callback.answer("Date picker", show_alert=True)
-
-
-# ---------------------------------------------------------- hub:add:assignment
-@router.callback_query(F.data.startswith(f"{CB_HUB_ADD_ASSIGNMENT}|"))
-async def on_hub_add_assignment(callback: CallbackQuery) -> None:
-    await callback.answer("Add assignment", show_alert=True)
-
-
-# ---------------------------------------------------------- hub:add:event
-@router.callback_query(F.data.startswith(f"{CB_HUB_ADD_EVENT}|"))
-async def on_hub_add_event(callback: CallbackQuery) -> None:
-    await callback.answer("Add event", show_alert=True)
-
-
-# ---------------------------------------------------------- hub:add:task
-@router.callback_query(F.data.startswith(f"{CB_HUB_ADD_TASK}|"))
-async def on_hub_add_task(callback: CallbackQuery) -> None:
-    await callback.answer("Add task", show_alert=True)
-
-
-# ---------------------------------------------------------- item:back:list
-@router.callback_query(F.data.startswith(f"{CB_ITEM_BACK_LIST}|"))
-async def on_item_back_list(callback: CallbackQuery) -> None:
-    await callback.answer("Back to list", show_alert=True)
-
-
-# ---------------------------------------------------------- quick:add
-@router.callback_query(F.data.startswith(f"{CB_QUICK_ADD}|"))
-async def on_quick_add(callback: CallbackQuery) -> None:
-    await callback.answer("Quick add", show_alert=True)
-
-
-# ---------------------------------------------------------- rem:back:item
-@router.callback_query(F.data.startswith(f"{CB_REMINDER_BACK_ITEM}|"))
-async def on_reminder_back_item(callback: CallbackQuery) -> None:
-    await callback.answer("Back to item", show_alert=True)
-
-
-# ---------------------------------------------------------- rem:view
-@router.callback_query(F.data.startswith(f"{CB_REMINDER_VIEW}|"))
-async def on_reminder_view(callback: CallbackQuery) -> None:
-    await callback.answer("Reminder view", show_alert=True)
