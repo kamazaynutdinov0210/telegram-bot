@@ -409,6 +409,7 @@ ChronoMate deploys to **Render** (API + Telegram webhook, background reminder wo
 
 | Guide | Purpose |
 |-------|---------|
+| [`docs/deployment/setup-vercel-and-render.md`](docs/deployment/setup-vercel-and-render.md) | **Start here:** end-to-end guide to add and connect Vercel + Render |
 | [`docs/deployment/render.md`](docs/deployment/render.md) | Render Blueprint deploy, verification, backups, rollback, troubleshooting |
 | [`docs/deployment/vercel.md`](docs/deployment/vercel.md) | Vercel Mini App setup and build-time `VITE_API_URL` |
 | [`docs/deployment/cloudflare.md`](docs/deployment/cloudflare.md) | Optional custom domains, Full (strict) TLS, `TRUSTED_PROXY_HOPS=2` |
@@ -417,6 +418,14 @@ ChronoMate deploys to **Render** (API + Telegram webhook, background reminder wo
 | [`docs/deployment/DEPLOYMENT_HANDOFF.md`](docs/deployment/DEPLOYMENT_HANDOFF.md) | Current deployment status and handoff checklist |
 | [`docs/audit/REPOSITORY_AUDIT.md`](docs/audit/REPOSITORY_AUDIT.md) | Code/security audit, fixed bugs, remaining risks, check results |
 | [`docs/audit/RELATIONSHIP_TO_ENGLISH_BOT.md`](docs/audit/RELATIONSHIP_TO_ENGLISH_BOT.md) | Separation from `English_bot` |
+
+Quick path to add Vercel and Render (full walkthrough in [`docs/deployment/setup-vercel-and-render.md`](docs/deployment/setup-vercel-and-render.md)):
+
+1. Create a dedicated `@BotFather` token and generate `TELEGRAM_WEBHOOK_SECRET` + `OAUTH_ENCRYPTION_KEY`.
+2. Deploy [`frontend/`](frontend) on **Vercel** (`Root Directory: frontend`, `Preset: Vite`, `VITE_API_URL=https://chronomate-api.onrender.com`, [`frontend/vercel.json`](frontend/vercel.json)) and copy the `https://...` Mini App URL.
+3. Deploy the backend on **Render** via **New -> Blueprint** using [`render.yaml`](render.yaml), filling in the `sync: false` secrets plus your Vercel URL in `TELEGRAM_MINI_APP_URL` and `CORS_ORIGINS`.
+4. If Render assigns a different hostname, update `PUBLIC_BASE_URL` / `TELEGRAM_WEBHOOK_URL` / `GOOGLE_REDIRECT_URI` on Render and `VITE_API_URL` on Vercel, then redeploy both.
+5. Verify `/api/v1/health`, `/api/v1/health/ready`, Telegram `getWebhookInfo`, `/start`, Mini App sign-in, reminders, and attachment persistence.
 
 General production checklist:
 

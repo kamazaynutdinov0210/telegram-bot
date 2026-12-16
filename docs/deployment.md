@@ -1,6 +1,6 @@
 # Deployment
 
-> For production deployment on Render + Vercel, see [`docs/deployment/render.md`](deployment/render.md).
+> **Production setup:** Follow the step-by-step [`docs/deployment/setup-vercel-and-render.md`](deployment/setup-vercel-and-render.md) guide (or the service-specific [`render.md`](deployment/render.md), [`vercel.md`](deployment/vercel.md), and [`cloudflare.md`](deployment/cloudflare.md) docs).
 
 ## Local development (Windows, current workflow)
 1. `cp .env.example .env` and fill in secrets/token.

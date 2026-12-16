@@ -1,5 +1,7 @@
 # Deploying the ChronoMate Mini App on Vercel
 
+> Looking for the combined end-to-end walkthrough? See [`setup-vercel-and-render.md`](setup-vercel-and-render.md).
+
 The frontend is a static React 18 + TypeScript + Vite 5 application located in [`frontend/`](../../frontend) and configured via [`frontend/vercel.json`](../../frontend/vercel.json).
 
 ## Setup Steps

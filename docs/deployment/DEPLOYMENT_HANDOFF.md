@@ -36,4 +36,4 @@ Prepare ChronoMate (`kamazaynutdinov0210/telegram-bot`) for production deploymen
 
 ## Stopping Point & Next Exact Step
 1. Branch `claude/render-deploy-ready` is pushed to `origin` (`https://github.com/kamazaynutdinov0210/telegram-bot/pull/new/claude/render-deploy-ready`). Open the PR to `main` titled **"Prepare ChronoMate for Render + Vercel deployment"** (`gh` CLI is not installed locally) and wait for CI jobs (`backend`, `frontend`, `docker`, `audit`) to pass.
-2. Merge only with owner approval, then follow [`docs/deployment/render.md`](render.md) and [`docs/deployment/vercel.md`](vercel.md) step by step with the owner.
+2. Merge only with owner approval, then follow [`docs/deployment/setup-vercel-and-render.md`](setup-vercel-and-render.md) (or [`render.md`](render.md) and [`vercel.md`](vercel.md)) step by step with the owner.
