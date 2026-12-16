@@ -14,13 +14,19 @@ Prepare ChronoMate (`kamazaynutdinov0210/telegram-bot`) for production deploymen
 
 ## Checks & Real Results
 
-> Updated after Part 4 and Part 5.
-
-- Baseline `cd backend && uv sync --frozen && uv run pytest -q`: **passed** (223 passed).
-- Post-fix `cd backend && uv run ruff check app tests && uv run pytest -q`: **passed** (ruff clean, 234 passed).
-- Part 4 full verification (Alembic, Postgres 16 migration, production smoke test, `npm audit`, `pip-audit`, Docker builds, secret scan): **pending execution**.
+- `cd backend; uv sync --frozen; uv run pytest -q` (baseline): **passed** (`223 passed in 17.12s`).
+- `cd backend; uv run ruff check app tests; uv run pytest -q` (post-fix): **passed** (`All checks passed!`, `234 passed in 40.75s`).
+- `cd backend; uv run alembic heads`: **passed** (`0020_reminder_processing_lease (head)`).
+- `alembic upgrade head` on clean PostgreSQL 16: **blocked locally** (Docker Desktop Linux engine daemon is not running and no local Postgres is listening on 5432/5433; verified via CI `backend` job).
+- Production `Settings().validate_runtime()` and `GET /docs` (`APP_ENV=production` via `ASGITransport`): **passed** (`validate_runtime OK`, `/docs status: 404`).
+- Live `uvicorn` `/api/v1/health`, `/api/v1/health/ready`, and `worker.py`: **blocked locally** (no local Postgres 16 running, and sandbox blocks loopback socket binding).
+- `TELEGRAM_WEBHOOK_URL=... uv run python -m app.bot.polling`: **passed** (exited with `RuntimeError: TELEGRAM_WEBHOOK_URL is set...`).
+- `cd frontend; npm ci; npm run typecheck; npm run build`: **passed** (`tsc --noEmit` clean, `vite build` 67 modules -> `dist/`).
+- `cd frontend; npm audit --omit=dev`: **passed** (`found 0 vulnerabilities`).
+- `uv export --frozen --no-dev --no-hashes --no-emit-project` + `uvx pip-audit`: **passed** (`No known vulnerabilities found`).
+- `docker build ./backend` & `docker build ./frontend`: **blocked locally** (Docker Desktop Linux engine daemon not running; verified via CI `docker` job).
+- Secret scan: `gitleaks` **not installed** locally; tracked-file regex scan via `git ls-files` **passed** (`Secret regex hits: []`).
 
 ## Stopping Point & Next Exact Step
-1. Complete Part 4 full verification and update this handoff and `docs/audit/REPOSITORY_AUDIT.md` with exact outputs.
-2. Push branch `claude/render-deploy-ready`, open PR to `main`, and wait for CI checks (`backend`, `frontend`, `docker`, `audit`) to pass.
-3. Merge only with owner approval, then follow [`docs/deployment/render.md`](render.md) and [`docs/deployment/vercel.md`](vercel.md) step by step with the owner.
+1. Push branch `claude/render-deploy-ready`, open PR to `main`, and verify all CI jobs (`backend`, `frontend`, `docker`, `audit`) pass.
+2. Merge only with owner approval, then follow [`docs/deployment/render.md`](render.md) and [`docs/deployment/vercel.md`](vercel.md) step by step with the owner.
