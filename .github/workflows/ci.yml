@@ -76,3 +76,21 @@ jobs:
         run: docker build -t chronomate-backend:ci ./backend
       - name: Build frontend image
         run: docker build -t chronomate-frontend:ci ./frontend
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Python dependencies (pip-audit)
+        working-directory: backend
+        run: |
+          uv export --frozen --no-dev --no-hashes --no-emit-project > requirements-audit.txt
+          uvx pip-audit -r requirements-audit.txt --progress-spinner off
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: npm production dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
