@@ -1,0 +1,124 @@
+# Render Blueprint for ChronoMate (https://render.com/docs/blueprint-spec)
+# chronomate-api        Web Service  FastAPI + Telegram WEBHOOK receiver (one process)
+# chronomate-reminders  Worker       python worker.py
+# chronomate-kv         Key Value    aiogram FSM state + shared rate-limit counters
+# chronomate-db         PostgreSQL
+# The Mini App is deployed on Vercel. No polling service: production uses webhook mode.
+# `sync: false` values are typed in the dashboard. Never commit them.
+
+services:
+  - type: web
+    name: chronomate-api
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/v1/health
+    preDeployCommand: alembic upgrade head
+    numInstances: 1
+    disk:
+      name: chronomate-uploads
+      mountPath: /var/lib/chronomate/uploads
+      sizeGB: 5
+    envVars:
+      - fromGroup: chronomate-shared
+      - key: PORT
+        value: "8000"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: chronomate-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: chronomate-kv
+          property: connectionString
+      - key: FILE_STORAGE_ROOT
+        value: /var/lib/chronomate/uploads
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: OAUTH_ENCRYPTION_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: TELEGRAM_MINI_APP_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: TELEGRAM_WEBHOOK_URL
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+
+  - type: worker
+    name: chronomate-reminders
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: python worker.py
+    numInstances: 1
+    envVars:
+      - fromGroup: chronomate-shared
+      - key: DATABASE_URL
+        fromDatabase:
+          name: chronomate-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: chronomate-kv
+          property: connectionString
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: OAUTH_ENCRYPTION_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: TELEGRAM_MINI_APP_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+
+  - type: keyvalue
+    name: chronomate-kv
+    plan: free
+    region: frankfurt
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+databases:
+  - name: chronomate-db
+    databaseName: chronomate
+    user: chronomate
+    plan: basic-256mb
+    region: frankfurt
+    ipAllowList: []
+
+envVarGroups:
+  - name: chronomate-shared
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: FILE_TOKEN_SECRET
+        generateValue: true
+      - key: TELEGRAM_BOT_USERNAME
+        value: ChronoMateBot
