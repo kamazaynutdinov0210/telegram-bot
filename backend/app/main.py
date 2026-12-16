@@ -25,16 +25,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
             from app.bot.dispatcher import create_bot, dp
             from app.bot.handlers import register_routers
-            from app.bot.setup import configure_bot_menu
+            from app.bot.setup import configure_bot_menu, register_webhook
 
             # Register handlers: feature routers first, catch-all guard last.
             register_routers(dp)
 
             async with create_bot() as bot:
                 await configure_bot_menu(bot, settings)
-                logging.getLogger("chronomate").info("Telegram bot menu configured (webhook mode).")
+                # Without setWebhook Telegram never calls /bot/webhook.
+                await register_webhook(bot, settings, dp.resolve_used_update_types())
+                logging.getLogger("chronomate").info(
+                    "Telegram webhook registered and bot menu configured (webhook mode)."
+                )
         yield
         await limiter.close()
+        from app.bot.dispatcher import close_bot
+
+        await close_bot()
 
     app = FastAPI(
         title=settings.APP_NAME,

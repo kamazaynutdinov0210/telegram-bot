@@ -51,13 +51,21 @@ def _clean_request_id(value: str | None) -> str:
     return uuid.uuid4().hex
 
 
-def _client_ip(scope: Scope, trust_proxy: bool) -> str:
+def _client_ip(scope: Scope, trust_proxy: bool, proxy_hops: int = 1) -> str:
+    """Resolve the client address used for rate limiting.
+
+    Each trusted proxy appends the address it received the request from, so the
+    client is the ``proxy_hops``-th entry from the RIGHT. Entries further left
+    are client-supplied and must never be trusted (they would let anyone pick
+    their own rate-limit bucket).
+    """
     if trust_proxy:
         forwarded = Headers(scope=scope).get("x-forwarded-for")
         if forwarded:
-            first = forwarded.split(",")[0].strip()
-            if first:
-                return first
+            entries = [part.strip() for part in forwarded.split(",") if part.strip()]
+            if entries:
+                hops = max(1, proxy_hops)
+                return entries[-hops] if len(entries) >= hops else entries[0]
     client = scope.get("client")
     return client[0] if client else "unknown"
 
@@ -205,7 +213,9 @@ class RequestContextMiddleware:
                 if bucket == "auth"
                 else self.settings.RATE_LIMIT_REQUESTS_PER_MINUTE
             )
-            ip = _client_ip(scope, self.settings.TRUST_PROXY_HEADERS)
+            ip = _client_ip(
+                scope, self.settings.TRUST_PROXY_HEADERS, self.settings.TRUSTED_PROXY_HOPS
+            )
             allowed, retry_after = await self.limiter.hit(f"rl:{bucket}:{ip}", limit)
             if not allowed:
                 payload = _error_payload(

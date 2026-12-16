@@ -218,7 +218,21 @@ def test_client_ip_trusts_forwarded_header_only_when_enabled() -> None:
         "client": ("10.0.0.5", 1234),
     }
     assert _client_ip(scope, trust_proxy=False) == "10.0.0.5"
-    assert _client_ip(scope, trust_proxy=True) == "203.0.113.9"
+    # Two trusted proxies (e.g. Cloudflare in front of Render): the client is
+    # the second entry from the right.
+    assert _client_ip(scope, trust_proxy=True, proxy_hops=2) == "203.0.113.9"
+
+
+def test_client_ip_ignores_spoofed_leftmost_forwarded_entries() -> None:
+    # The client sent its own "X-Forwarded-For: 1.2.3.4"; the single trusted
+    # proxy appended the real address. Only the proxy-written entry counts.
+    scope = {
+        "type": "http",
+        "headers": [(b"x-forwarded-for", b"1.2.3.4, 198.51.100.7")],
+        "client": ("10.0.0.5", 1234),
+    }
+    assert _client_ip(scope, trust_proxy=True, proxy_hops=1) == "198.51.100.7"
+    assert _client_ip(scope, trust_proxy=True) == "198.51.100.7"
 
 
 async def test_webhook_fails_closed_without_secret_in_production(
