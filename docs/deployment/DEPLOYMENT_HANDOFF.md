@@ -27,6 +27,13 @@ Prepare ChronoMate (`kamazaynutdinov0210/telegram-bot`) for production deploymen
 - `docker build ./backend` & `docker build ./frontend`: **blocked locally** (Docker Desktop Linux engine daemon not running; verified via CI `docker` job).
 - Secret scan: `gitleaks` **not installed** locally; tracked-file regex scan via `git ls-files` **passed** (`Secret regex hits: []`).
 
+## Remaining Risks
+- Single API instance (`numInstances: 1`) due to local persistent disk attachment; deploys cause a brief interruption (Telegram retries webhook deliveries).
+- Free Render Key Value has no persistence (ephemeral aiogram FSM conversation state and rate-limit windows only).
+- Webhook handler awaits `dp.feed_update(...)` inline; slow bot handlers delay Telegram's HTTP response.
+- Moderate `esbuild` advisory in Vite dev dependencies only (`npm audit --omit=dev` has 0 production vulnerabilities).
+- Object storage migration (Cloudflare R2 or S3) is required before running more than one API instance.
+
 ## Stopping Point & Next Exact Step
-1. Push branch `claude/render-deploy-ready`, open PR to `main`, and verify all CI jobs (`backend`, `frontend`, `docker`, `audit`) pass.
+1. Branch `claude/render-deploy-ready` is pushed to `origin` (`https://github.com/kamazaynutdinov0210/telegram-bot/pull/new/claude/render-deploy-ready`). Open the PR to `main` titled **"Prepare ChronoMate for Render + Vercel deployment"** (`gh` CLI is not installed locally) and wait for CI jobs (`backend`, `frontend`, `docker`, `audit`) to pass.
 2. Merge only with owner approval, then follow [`docs/deployment/render.md`](render.md) and [`docs/deployment/vercel.md`](vercel.md) step by step with the owner.
