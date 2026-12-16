@@ -1,5 +1,7 @@
 # Deployment
 
+> For production deployment on Render + Vercel, see [`docs/deployment/render.md`](deployment/render.md).
+
 ## Local development (Windows, current workflow)
 1. `cp .env.example .env` and fill in secrets/token.
 2. `docker compose up -d postgres` (local Postgres on port 5433).
