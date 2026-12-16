@@ -1,5 +1,7 @@
 # Deploying ChronoMate on Render
 
+> Looking for the combined end-to-end walkthrough? See [`setup-vercel-and-render.md`](setup-vercel-and-render.md).
+
 ChronoMate's backend runs on Render using the Blueprint in [`render.yaml`](../../render.yaml):
 
 - `chronomate-api`: Docker Web Service (`uvicorn app.main:app`, webhook mode + REST API + `/var/lib/chronomate/uploads` persistent disk)
