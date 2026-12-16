@@ -56,13 +56,17 @@
 
 ## 6. Verification Results
 
-> Updated after Part 4 verification runs.
-
 | Check | Command | Result | Notes |
 |-------|---------|--------|-------|
-| Baseline backend tests | `cd backend && uv sync --frozen && uv run pytest -q` | Passed (223 passed) | Before Part 1 edits |
-| Post-fix backend lint & tests | `cd backend && uv run ruff check app tests && uv run pytest -q` | Passed (ruff clean, 234 passed) | Pending Part 4 full re-run |
-| Frontend typecheck & build | `cd frontend && npm ci && npm run typecheck && npm run build` | Passed | Pending `npm audit --omit=dev` |
-| Alembic heads & upgrade | `uv run alembic heads` / `alembic upgrade head` | Not run yet | Verified in Part 4 |
-| Production smoke test | `uvicorn app.main:app`, `worker.py`, `app.bot.polling` | Not run yet | Verified in Part 4 |
-| Dependency & secret audits | `pip-audit`, `npm audit --omit=dev`, `docker build`, secret scan | Not run yet | Verified in Part 4 |
+| Baseline backend tests | `cd backend; uv sync --frozen; uv run pytest -q` | Passed | `223 passed in 17.12s` (before Part 1 edits) |
+| Post-fix backend lint & tests | `cd backend; uv run ruff check app tests; uv run pytest -q` | Passed | `All checks passed!`, `234 passed in 40.75s` |
+| Alembic single head | `cd backend; uv run alembic heads` | Passed | `0020_reminder_processing_lease (head)` |
+| Clean Postgres 16 + `alembic upgrade head` | `uv run alembic upgrade head` | Blocked locally | Docker Desktop Linux engine daemon not running and no local Postgres listening on 5432/5433; covered by CI `backend` job (`postgres:16-alpine`) |
+| Production config & `/docs` 404 | `Settings().validate_runtime()` + `ASGITransport` `GET /docs` (`APP_ENV=production`) | Passed | `validate_runtime OK`, `/docs status: 404` |
+| Live `uvicorn` `/health`, `/health/ready`, `worker.py` | `uvicorn app.main:app --port 8077` / `worker.py` | Blocked locally | No local Postgres 16 running (and sandbox blocks loopback socket binding) |
+| Polling webhook guard | `TELEGRAM_WEBHOOK_URL=https://api.example.com/api/v1/bot/webhook ... uv run python -m app.bot.polling` | Passed | Exited with expected `RuntimeError: TELEGRAM_WEBHOOK_URL is set...` |
+| Frontend install, typecheck, build | `cd frontend; npm ci; npm run typecheck; npm run build` | Passed | `tsc --noEmit` clean; `vite build` 67 modules -> `dist/` |
+| Frontend prod dependency audit | `cd frontend; npm audit --omit=dev` | Passed | `found 0 vulnerabilities` |
+| Backend prod dependency audit | `uv export --frozen --no-dev --no-hashes --no-emit-project > req.txt` + `uvx pip-audit -r req.txt --progress-spinner off` | Passed | `No known vulnerabilities found` |
+| Docker image builds | `docker build ./backend` & `docker build ./frontend` | Blocked locally | Docker Desktop Linux engine daemon not running; covered by CI `docker` job |
+| Secret scan | `gitleaks` / tracked-file regex scan (`git ls-files`) | Partial (`gitleaks` not installed; regex scan passed) | `Secret regex hits: []` across tracked files |
