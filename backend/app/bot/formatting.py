@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from html import escape
 
 from app.models.calendar_item import ItemPriority, ItemStatus, ItemType
@@ -109,6 +109,9 @@ def _local_hhmm(dt: datetime, tz_name: str | None) -> str:
         tz = ZoneInfo(tz_name) if tz_name else None
     except Exception:
         tz = None
+    if dt.tzinfo is None:
+        # Stored times are UTC; some drivers (SQLite) return them naive.
+        dt = dt.replace(tzinfo=UTC)
     return (dt.astimezone(tz) if tz else dt).strftime("%H:%M")
 
 

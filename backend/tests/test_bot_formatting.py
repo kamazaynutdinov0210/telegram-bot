@@ -76,6 +76,15 @@ def test_agenda_escapes_html_in_user_text() -> None:
     assert "<script>" not in text
 
 
+def test_agenda_treats_naive_datetimes_as_utc() -> None:
+    # SQLite returns stored UTC times without tzinfo; they must not be read as host-local.
+    text = date_agenda_text(
+        date(2026, 12, 21), "Asia/Tashkent",
+        [_item(title="X", start_at=datetime(2026, 12, 21, 5, 30))],
+    )
+    assert "<code>10:30</code>" in text
+
+
 def test_agenda_falls_back_for_unknown_timezone() -> None:
     text = date_agenda_text(
         date(2026, 12, 1), "Not/AZone",
