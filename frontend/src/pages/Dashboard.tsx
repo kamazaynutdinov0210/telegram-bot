@@ -30,6 +30,35 @@ function duration(item: CalendarItem): string | null {
   return minutes > 0 ? `${minutes}m` : null;
 }
 
+function formatMinutes(total: number): string {
+  if (total < 60) return `${total}m`;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+/** Short countdown for the "Next up" card: "now", "in 25 min", "in 2 h", "tomorrow". */
+function startsIn(item: CalendarItem, now: Date): string {
+  const startIso = item.start_at || item.due_at;
+  if (!startIso) return 'today';
+  const start = new Date(startIso).getTime();
+  const end = item.end_at ? new Date(item.end_at).getTime() : start;
+  const diffMin = Math.round((start - now.getTime()) / 60000);
+  if (diffMin <= 0 && now.getTime() <= end) return item.due_at && !item.start_at ? 'due now' : 'now';
+  if (diffMin <= 0) return 'started';
+  if (diffMin < 60) return `in ${diffMin} min`;
+  if (localDate(new Date(start)) === localDate(now)) return `in ${Math.round(diffMin / 60)} h`;
+  return dayLabel(startIso).toLowerCase();
+}
+
+/** Each item type gets one status colour, used by the agenda row bar and type label. */
+const TYPE_TONE: Record<CalendarItem['item_type'], { tone: string; label: string }> = {
+  event: { tone: 'event', label: 'Event' },
+  assignment: { tone: 'assignment', label: 'Assignment' },
+  exam: { tone: 'exam', label: 'Exam' },
+  task: { tone: 'task', label: 'Task' },
+};
+
 function Metric({ icon, label, value, note, onClick }: {
   icon: IconName; label: string; value: string | number; note: string; onClick?: () => void;
 }) {
@@ -117,93 +146,136 @@ export function Dashboard({
   const critical = risks.filter((r) => r.level === 'high' || r.level === 'critical').length;
   const focusMinutes = (insights?.focus_minutes_this_week ?? 0) + (focus?.elapsed_seconds ? Math.round(focus.elapsed_seconds / 60) : 0);
 
+  // "Next up": the first open item today that has not ended yet, else the next upcoming one.
+  const isOpen = (i: CalendarItem) => i.status !== 'completed' && i.status !== 'cancelled';
+  const notOver = (i: CalendarItem) => {
+    const endIso = i.end_at || i.start_at || i.due_at;
+    return !endIso || new Date(endIso).getTime() >= now.getTime();
+  };
+  const nextUp = agenda.find((i) => isOpen(i) && notOver(i)) ?? upcoming.find(notOver) ?? null;
+  const weekAhead = now.getTime() + 7 * 86400000;
+  const dueThisWeek = openItems.filter((i) => i.due_at && new Date(i.due_at).getTime() <= weekAhead);
+  const overdue = openItems.filter((i) => i.due_at && new Date(i.due_at) < now).length;
+  const dueToday = dueThisWeek.filter((i) => i.due_at && localDate(new Date(i.due_at)) === localDate(now)).length;
+  const doneToday = detail?.summary.completed ?? 0;
+  const totalToday = detail?.summary.total ?? 0;
+
+  async function startFocus(item: CalendarItem) {
+    if (focus) { go('focus'); return; }
+    setBusy(`focus:${item.id}`);
+    try {
+      await api.startFocus(item.id);
+      haptic('success');
+      go('focus');
+    } catch (e) { notify(e instanceof Error ? e.message : 'Could not start focus'); }
+    finally { setBusy(null); }
+  }
+
   return (
     <div>
-      <div className="hero-card">
-        <div className="row-between" style={{ alignItems: 'flex-start' }}>
-          <div>
-            <div className="hero-eyebrow">
-              {now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
-            </div>
-            <div className="hero-title">{greeting}, {firstName}.</div>
-            <div className="hero-note">
-              {agenda.length ? `${agenda.length} item${agenda.length === 1 ? '' : 's'} on today's schedule.` : 'Your schedule is clear today.'}
-            </div>
-          </div>
-          <div className="row" style={{ gap: 6 }}>
-            <button className="icon-btn" onClick={() => go('notifications')} aria-label="Notifications"><Icon name="bell" size={17} /></button>
-            <button className="icon-btn" onClick={() => go('settings')} aria-label="Settings"><Icon name="settings" size={17} /></button>
-          </div>
-        </div>
-        <div className="row wrap" style={{ gap: 6, marginTop: 14 }}>
-          <span className="chip">{detail?.summary.completed ?? 0} done today</span>
-          {critical > 0 && <span className="chip chip-danger">{critical} critical deadline{critical === 1 ? '' : 's'}</span>}
-          {focus && <span className="chip chip-success">Focus in progress</span>}
-        </div>
-        <div className="row" style={{ gap: 8, marginTop: 16 }}>
-          <button className="btn btn-sm" onClick={onQuickCreate}><Icon name="plus" size={15} /> Quick create</button>
-          <button className="btn btn-ghost btn-sm" onClick={() => onOpenDate(localDate())}>Open today <Icon name="next" size={14} /></button>
+      <div className="home-greeting">
+        <div className="grow">
+          <div className="home-date">{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
+          <h1 className="home-title">{greeting}, {firstName}</h1>
         </div>
       </div>
 
       {loading && !detail ? (
         <div className="stack">
-          <div className="skeleton" style={{ height: 90 }} />
+          <div className="skeleton" style={{ height: 170, borderRadius: 'var(--radius-lg)' }} />
+          <div className="skeleton" style={{ height: 78 }} />
           <div className="skeleton" style={{ height: 160 }} />
         </div>
       ) : (
         <>
-          <div className="metric-grid">
-            <Metric icon="calendar" label="Scheduled today" value={detail?.summary.total ?? 0} note="events, tasks and deadlines" onClick={() => onOpenDate(localDate())} />
-            <Metric icon="task" label="Pending tasks" value={openItems.filter((i) => i.item_type === 'task').length} note="not yet completed" onClick={() => go('items')} />
-            <Metric icon="course" label="Assignments" value={openItems.filter((i) => i.item_type === 'assignment').length} note="still open" onClick={() => go('items')} />
-            <Metric icon="deadline" label="Overdue" value={openItems.filter((i) => i.due_at && new Date(i.due_at) < now).length} note="need attention" onClick={() => go('deadlines')} />
-            <Metric icon="focus" label="Focus time" value={`${focusMinutes}m`} note="this week, from sessions" onClick={() => go('focus')} />
-            <Metric icon="achieve" label="Completed" value={insights?.completed_this_week ?? 0} note="items finished this week" onClick={() => go('achieveHome')} />
+          <section className="hero-card next-up" aria-label="Next up">
+            {nextUp ? (
+              <>
+                <span className="next-up-chip">{focus ? 'Focus in progress' : `Next up · ${startsIn(nextUp, now)}`}</span>
+                <div className="next-up-title">{nextUp.title}</div>
+                <div className="next-up-meta">
+                  <Icon name="clock" size={14} />
+                  <span>
+                    {nextUp.start_at
+                      ? `${formatDate(nextUp.start_at, { hour: '2-digit', minute: '2-digit' })}${nextUp.end_at ? ` – ${formatDate(nextUp.end_at, { hour: '2-digit', minute: '2-digit' })}` : ''}`
+                      : `Due ${formatDate(nextUp.due_at)}`}
+                    {nextUp.location ? ` · ${nextUp.location}` : nextUp.course_name ? ` · ${nextUp.course_name}` : ''}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="next-up-chip">All clear</span>
+                <div className="next-up-title">Nothing else scheduled</div>
+                <div className="next-up-meta"><Icon name="sparkles" size={14} /><span>Plan something or enjoy the free time.</span></div>
+              </>
+            )}
+            <div className="next-up-progress" role="progressbar" aria-label="Completed today"
+              aria-valuemin={0} aria-valuemax={totalToday} aria-valuenow={doneToday}>
+              <span style={{ width: `${totalToday ? Math.round((doneToday / totalToday) * 100) : 0}%` }} />
+            </div>
+            <div className="next-up-progress-label">{doneToday} of {totalToday} done today{critical > 0 ? ` · ${critical} critical deadline${critical === 1 ? '' : 's'}` : ''}</div>
+            <div className="next-up-actions">
+              {nextUp ? (
+                <>
+                  <button className="btn" onClick={() => void startFocus(nextUp)} disabled={busy === `focus:${nextUp.id}`}>
+                    <Icon name="play" size={14} /> {focus ? 'Resume focus' : 'Start focus'}
+                  </button>
+                  <button className="btn btn-ghost" onClick={() => onEdit(nextUp)}>Details</button>
+                </>
+              ) : (
+                <>
+                  <button className="btn" onClick={onQuickCreate}><Icon name="plus" size={15} /> Quick create</button>
+                  <button className="btn btn-ghost" onClick={() => onOpenDate(localDate())}>Open today</button>
+                </>
+              )}
+            </div>
+          </section>
+
+          <div className="metric-grid metric-grid-3">
+            <Metric icon="deadline" label="Due this week" value={dueThisWeek.length}
+              note={overdue ? `${overdue} overdue` : `${dueToday} today`} onClick={() => go('deadlines')} />
+            <Metric icon="focus" label="Focus" value={formatMinutes(focusMinutes)} note="this week" onClick={() => go('focus')} />
+            <Metric icon="achieve" label="Done" value={insights?.completed_this_week ?? 0} note="this week" onClick={() => go('achieveHome')} />
           </div>
 
           <div className="section-head">
-            <div className="section-title">Today's schedule</div>
-            <button className="text-link" onClick={() => onOpenDate(localDate())}>Open day <Icon name="next" size={13} /></button>
+            <h2 className="home-section-title">Today</h2>
+            <button className="text-link" onClick={() => onOpenDate(localDate())}>See all <Icon name="next" size={13} /></button>
           </div>
           {agenda.length === 0 ? (
             <div className="banner"><Icon name="clock" size={16} /><span>No events or deadlines on this date. <button className="text-link" onClick={onQuickCreate}>Add something</button></span></div>
           ) : (
-            <div className="panel-card" style={{ padding: '12px 14px' }}>
-              <div className="timeline">
-                {agenda.map((item) => {
-                  const durationLabel = duration(item);
-                  const when = item.start_at || item.due_at;
-                  return (
-                    <div className="timeline-row" key={item.id}>
-                      <div className="timeline-time">{when ? formatDate(when, { hour: '2-digit', minute: '2-digit' }) : '—'}</div>
-                      <div className="timeline-track">
-                        <div className="timeline-item">
-                          <div className="row-between" style={{ gap: 8 }}>
-                            <button className="grow" style={{ textAlign: 'left' }} onClick={() => onEdit(item)}>
-                              <span className="panel-row-title">{item.title}</span>
-                              <span className="panel-row-meta" style={{ display: 'block' }}>
-                                {item.item_type}{item.course_name ? ` · ${item.course_name}` : ''}
-                                {item.location ? ` · ${item.location}` : ''}
-                                {durationLabel ? ` · ${durationLabel}` : ''}
-                              </span>
-                            </button>
-                            {item.status !== 'completed' && (
-                              <button className="icon-btn" onClick={() => void complete(item)} disabled={busy === item.id} aria-label={`Complete ${item.title}`}>
-                                <Icon name="check" size={15} />
-                              </button>
-                            )}
-                          </div>
-                          <div className="row wrap" style={{ gap: 5, marginTop: 8 }}>
-                            <span className={`chip ${item.priority === 'urgent' ? 'chip-danger' : item.priority === 'high' ? 'chip-warning' : ''}`}>{item.priority}</span>
-                            <span className="chip">{item.status.replace('_', ' ')}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+            <div className="home-agenda-list">
+              {agenda.map((item) => {
+                const durationLabel = duration(item);
+                const when = item.start_at || item.due_at;
+                const tone = TYPE_TONE[item.item_type];
+                const done = item.status === 'completed';
+                return (
+                  <div className={`home-agenda-row tone-${tone.tone}${done ? ' is-done' : ''}`} key={item.id}>
+                    <button className="home-agenda-main" onClick={() => onEdit(item)}>
+                      <span className="home-agenda-when">
+                        <span className="home-agenda-time">{item.all_day ? 'All day' : when ? formatDate(when, { hour: '2-digit', minute: '2-digit' }) : '—'}</span>
+                        <span className="home-agenda-dur">{item.due_at && !item.start_at ? 'due' : durationLabel ?? ''}</span>
+                      </span>
+                      <span className="home-agenda-bar" aria-hidden="true" />
+                      <span className="home-agenda-body">
+                        <span className="home-agenda-title">{item.title}</span>
+                        <span className="home-agenda-meta">
+                          <span className="home-agenda-type">{tone.label}</span>
+                          {[item.course_name, item.location].filter(Boolean).map((part) => ` · ${part}`).join('')}
+                        </span>
+                      </span>
+                    </button>
+                    {!done && (
+                      <button className="icon-btn home-agenda-check" onClick={() => void complete(item)} disabled={busy === item.id} aria-label={`Complete ${item.title}`}>
+                        <Icon name="check" size={15} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
 
