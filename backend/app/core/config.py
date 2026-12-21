@@ -1,3 +1,4 @@
+import ipaddress
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -220,6 +221,28 @@ def _with_driver(url: str, driver: str) -> str:
         if url.startswith(scheme):
             return f"postgresql+{driver}://" + url[len(scheme):]
     return url
+
+
+def is_public_webhook_url(url: str) -> bool:
+    """Return True when Telegram can deliver updates to ``url``.
+
+    Webhooks must be public HTTPS endpoints. Telegram rejects localhost and
+    private/reserved addresses, so treating those as "no webhook" lets local
+    deployments use polling instead of crashing the API at startup.
+    """
+    parsed = urlsplit((url or "").strip())
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return not (
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified
+    )
 
 
 _PLACEHOLDER_MARKERS = (

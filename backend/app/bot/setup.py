@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 
 from aiogram import Bot, types
 
-from app.core.config import Settings
+from app.core.config import Settings, is_public_webhook_url
 
 BOT_COMMANDS = [
     types.BotCommand(command="start", description="Welcome & main menu"),
@@ -57,9 +58,15 @@ def ensure_polling_allowed(settings: Settings) -> None:
     fight the webhook, so fail fast with an actionable message instead.
     """
     if (settings.TELEGRAM_WEBHOOK_URL or "").strip():
-        raise RuntimeError(
-            "TELEGRAM_WEBHOOK_URL is set, so this bot runs in webhook mode inside the API. "
-            "Do not start the polling process; unset TELEGRAM_WEBHOOK_URL to use polling."
+        webhook_url = settings.TELEGRAM_WEBHOOK_URL.strip()
+        if is_public_webhook_url(webhook_url):
+            raise RuntimeError(
+                "TELEGRAM_WEBHOOK_URL is set to a public HTTPS webhook, so this bot "
+                "runs in webhook mode inside the API. Do not start the polling "
+                "process; unset TELEGRAM_WEBHOOK_URL to use polling."
+            )
+        logging.getLogger("chronomate").warning(
+            "TELEGRAM_WEBHOOK_URL is not a public HTTPS URL; using polling instead."
         )
 
 
