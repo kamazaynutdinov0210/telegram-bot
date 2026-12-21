@@ -49,3 +49,18 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# AI assistant / workflow files (local only: personal settings, skills, handoffs)
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+AI_WORKFLOW/
+handoff.md
+handoffs/
+HANDOFF.md
+skills/
+.skills/
+graphify-out/
+.caveman/
+.token-optimizer/
