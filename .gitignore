@@ -61,6 +61,8 @@ handoffs/
 HANDOFF.md
 skills/
 .skills/
+*.skill
+MyDay-redesign/
 graphify-out/
 .caveman/
 .token-optimizer/
