@@ -259,7 +259,13 @@ class CollaborationService:
     ) -> InvitationResponse:
         workspace = await self._workspace(workspace_id)
         member = await self._membership(user, workspace_id)
-        self.require_role(user, workspace, member, WorkspaceRole.ADMIN)
+        inviter_role = self.require_role(user, workspace, member, WorkspaceRole.ADMIN)
+        # Ownership is never granted by invitation, and nobody may invite
+        # someone into a role above their own (privilege escalation).
+        if payload.role == WorkspaceRole.OWNER or _RANK[payload.role] > _RANK[inviter_role]:
+            raise HTTPException(
+                status_code=403, detail="Cannot invite a member with that role."
+            )
         invite = Invitation(
             workspace_id=workspace.id,
             invited_by=user.id,
@@ -317,6 +323,10 @@ class CollaborationService:
         workspace = await self._workspace(workspace_id)
         member = await self._membership(user, workspace_id)
         self.require_role(user, workspace, member, WorkspaceRole.OWNER)
+        if role == WorkspaceRole.OWNER and workspace.owner_id != user.id:
+            raise HTTPException(
+                status_code=403, detail="Only the workspace owner can grant ownership."
+            )
         target = await self._membership_raw(workspace_id, member_user_id)
         if target is None:
             raise HTTPException(status_code=404, detail="Member not found.")

@@ -77,3 +77,48 @@ async def test_workspace_roles_invite_share_and_comments(client: AsyncClient) ->
     foreign_item = await client.post("/api/v1/items", headers=member, json={"title": "Mine"})
     assert (await client.post(f"/api/v1/workspaces/{ws_id}/items", headers=member,
                               json={"item_id": foreign_item.json()["id"]})).status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_admin_cannot_escalate_through_invitations(client: AsyncClient) -> None:
+    owner = await _auth(client, 98101, "esc_owner")
+    admin = await _auth(client, 98102, "esc_admin")
+    accomplice = await _auth(client, 98103, "esc_alt")
+
+    ws_id = (
+        await client.post("/api/v1/workspaces", headers=owner, json={"name": "Escalation"})
+    ).json()["id"]
+    token = (
+        await client.post(f"/api/v1/workspaces/{ws_id}/invitations", headers=owner, json={
+            "identifier": "esc_admin", "role": "admin",
+        })
+    ).json()["token"]
+    accepted = await client.post(
+        "/api/v1/workspaces/invitations/accept", headers=admin, params={"token": token}
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    # An admin must not mint an owner-level invitation (for an alt account).
+    owner_invite = await client.post(
+        f"/api/v1/workspaces/{ws_id}/invitations", headers=admin,
+        json={"identifier": "esc_alt", "role": "owner"},
+    )
+    assert owner_invite.status_code == 403
+
+    # Not even the owner hands out ownership by invitation.
+    assert (await client.post(
+        f"/api/v1/workspaces/{ws_id}/invitations", headers=owner,
+        json={"identifier": "esc_alt", "role": "owner"},
+    )).status_code == 403
+
+    # Inviting at or below the admin's own rank still works.
+    ok = await client.post(
+        f"/api/v1/workspaces/{ws_id}/invitations", headers=admin,
+        json={"identifier": "esc_alt", "role": "editor"},
+    )
+    assert ok.status_code == 201, ok.text
+    joined = await client.post(
+        "/api/v1/workspaces/invitations/accept", headers=accomplice,
+        params={"token": ok.json()["token"]},
+    )
+    assert joined.json()["role"] == "editor"

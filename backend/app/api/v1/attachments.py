@@ -35,6 +35,10 @@ async def _optional_current_user(
             secret_key=settings.JWT_SECRET_KEY,
             algorithm=settings.JWT_ALGORITHM,
         )
+        # Purpose-scoped tokens (e.g. the OAuth state) travel in URLs and
+        # must never work as API session tokens.
+        if payload.get("purpose"):
+            raise SecurityError("Token is not a session token.")
         user_id = UUID(payload["sub"])
     except (SecurityError, KeyError, ValueError):
         return None

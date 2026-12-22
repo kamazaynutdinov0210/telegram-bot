@@ -222,3 +222,37 @@ async def test_date_detail_groups_attachments_separately_and_respects_timezone(
     utc_data = utc_resp.json()
     assert utc_data["summary"]["total"] == 1
     assert utc_data["items"][0]["title"] == "CS301 Assignment A"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "link",
+    [
+        "javascript:alert(document.cookie)",
+        " JavaScript:alert(1)",
+        "data:text/html,<script>",
+        "//evil",
+    ],
+)
+async def test_submission_link_rejects_script_urls(client, link: str) -> None:
+    from tests.conftest import build_signed_init_data
+
+    resp = await client.post(
+        "/api/v1/auth/telegram",
+        json={"init_data": build_signed_init_data({"id": 96001, "username": "link_u"})},
+    )
+    headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    bad = await client.post(
+        "/api/v1/items", headers=headers, json={"title": "Essay", "submission_link": link}
+    )
+    assert bad.status_code == 422
+
+    good = await client.post(
+        "/api/v1/items", headers=headers,
+        json={"title": "Essay", "submission_link": "https://lms.example.edu/submit/1"},
+    )
+    assert good.status_code == 201, good.text
+    patched = await client.patch(
+        f"/api/v1/items/{good.json()['id']}", headers=headers, json={"submission_link": link}
+    )
+    assert patched.status_code == 422

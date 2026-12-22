@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, apiUrl } from '@/api/client';
+import { api, apiUrl, safeExternalUrl } from '@/api/client';
 import { useApp } from '@/context/AppContext';
 import type { CalendarItem } from '@/types';
 import { formatBytes, formatDate, fileIcon, PriorityChip, StatusChip, TypeIcon } from './ui';
@@ -115,9 +115,9 @@ export function EventCard({
           {item.notes && <span className="truncate">📝 {item.notes}</span>}
         </div>
       )}
-      {item.submission_link && (
+      {safeExternalUrl(item.submission_link) && (
         <a className="btn btn-ghost btn-sm" style={{ marginTop: 8 }}
-           href={item.submission_link} target="_blank" rel="noreferrer">🔗 Submission link</a>
+           href={safeExternalUrl(item.submission_link)!} target="_blank" rel="noreferrer">🔗 Submission link</a>
       )}
 
       <div className="event-actions">

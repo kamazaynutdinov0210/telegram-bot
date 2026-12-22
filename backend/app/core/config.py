@@ -1,3 +1,4 @@
+import base64
 import ipaddress
 import re
 from functools import lru_cache
@@ -284,6 +285,12 @@ def _secret_issues(settings: Settings) -> list[str]:
         Fernet(settings.OAUTH_ENCRYPTION_KEY.encode("utf-8"))
     except Exception:
         issues.append("OAUTH_ENCRYPTION_KEY must be a valid Fernet key.")
+    else:
+        # The built-in default is a valid (all-zero) key: it would encrypt
+        # Google tokens with a key published in the source code.
+        raw_key = base64.urlsafe_b64decode(settings.OAUTH_ENCRYPTION_KEY.encode("utf-8"))
+        if len(set(raw_key)) < 8:
+            issues.append("OAUTH_ENCRYPTION_KEY is a default or low-entropy key.")
     if not _TELEGRAM_TOKEN_RE.match(settings.TELEGRAM_BOT_TOKEN or ""):
         issues.append("TELEGRAM_BOT_TOKEN must be a valid BotFather token.")
     return issues

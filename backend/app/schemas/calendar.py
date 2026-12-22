@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from urllib.parse import urlsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -22,6 +23,19 @@ def validate_iana_timezone(tz: str) -> str:
     except ZoneInfoNotFoundError as exc:
         raise ValueError(f"Unknown IANA timezone: {tz}") from exc
     return tz
+
+
+def validate_web_link(link: str | None) -> str | None:
+    """Allow only absolute http(s) links: blocks javascript:/data: URLs (XSS on click)."""
+    if link is None:
+        return None
+    link = link.strip()
+    if not link:
+        return None
+    parsed = urlsplit(link)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("Link must be an absolute http(s) URL.")
+    return link
 
 
 class UserUpdateRequest(BaseModel):
@@ -86,6 +100,11 @@ class CalendarItemCreate(BaseModel):
             return None
         return validate_iana_timezone(v)
 
+    @field_validator("submission_link")
+    @classmethod
+    def _check_link(cls, v: str | None) -> str | None:
+        return validate_web_link(v)
+
 
 class RecurringItemCreate(CalendarItemCreate):
     recurrence_rule: str = Field(..., min_length=3, max_length=255)
@@ -118,6 +137,11 @@ class CalendarItemUpdate(BaseModel):
         if v is None:
             return None
         return validate_iana_timezone(v)
+
+    @field_validator("submission_link")
+    @classmethod
+    def _check_link(cls, v: str | None) -> str | None:
+        return validate_web_link(v)
 
 
 class CalendarItemResponse(BaseModel):

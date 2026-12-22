@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, apiUrl } from '@/api/client';
+import { api, apiUrl, safeExternalUrl } from '@/api/client';
 import type { AssignmentWorkspace as Workspace, AttachmentPurpose } from '@/types';
 import { fileIcon, formatBytes, formatDate, Modal, PriorityChip, StatusChip } from './ui';
 import { useApp } from '@/context/AppContext';
@@ -100,9 +100,9 @@ export function AssignmentWorkspaceView({
                 <div className="small muted" style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{ws.notes}</div>
               </div>
             )}
-            {ws.submission_link && (
+            {safeExternalUrl(ws.submission_link) && (
               <a className="btn btn-ghost btn-sm" style={{ marginTop: 10 }}
-                 href={ws.submission_link} target="_blank" rel="noreferrer">🔗 Submission link</a>
+                 href={safeExternalUrl(ws.submission_link)!} target="_blank" rel="noreferrer">🔗 Submission link</a>
             )}
           </div>
 
