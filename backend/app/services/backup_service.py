@@ -28,6 +28,7 @@ from app.models.reminder import Reminder
 from app.models.user import User
 from app.repositories.item_repo import CalendarItemRepository
 from app.schemas.backup import BackupResponse, RestorePreview
+from app.schemas.calendar import validate_web_link
 from app.services.attachment_service import validate_file_content
 from app.services.storage_service import PrivateFileStorage
 
@@ -47,9 +48,18 @@ REMINDER_FIELDS = [
     "last_error", "idempotency_key", "sent_at", "created_at", "updated_at",
 ]
 FOCUS_FIELDS = [
-    "item_id", "status", "planned_minutes", "break_minutes", "started_at", "paused_at",
+    # No item_id: it is remapped to the restored (owned) item, never copied raw.
+    "status", "planned_minutes", "break_minutes", "started_at", "paused_at",
     "resumed_at", "ended_at", "accumulated_seconds", "created_at", "updated_at",
 ]
+
+
+def _safe_link(value: object) -> str | None:
+    """Drop links a crafted archive could use for javascript:/data: XSS."""
+    try:
+        return validate_web_link(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -429,6 +439,8 @@ class BackupService:
                 for field in ITEM_FIELDS:
                     if field in entry:
                         value = _dt(entry[field]) if field.endswith("_at") else entry[field]
+                        if field == "submission_link":
+                            value = _safe_link(value)
                         setattr(item, field, value)
             else:
                 # A backup restored into a different account needs fresh IDs.
@@ -445,6 +457,8 @@ class BackupService:
                 for field in ITEM_FIELDS:
                     if field in entry and field != "title":
                         value = _dt(entry[field]) if field.endswith("_at") else entry[field]
+                        if field == "submission_link":
+                            value = _safe_link(value)
                         setattr(item, field, value)
                 self.db.add(item)
             await self.db.flush()
@@ -471,7 +485,8 @@ class BackupService:
                 ext = str(att.get("file_extension", "")).lower().lstrip(".")
                 if ext not in self.settings.allowed_extensions_set:
                     continue
-                validate_file_content(ext, payload)
+                # Trust the verified bytes, never the archive's declared MIME type.
+                canonical_mime = validate_file_content(ext, payload)
                 storage_key, checksum = self.storage.save_bytes(user.id, payload)
                 db_att = Attachment(
                     id=new_att_id,
@@ -479,7 +494,7 @@ class BackupService:
                     item_id=item.id,
                     display_name=str(att.get("display_name", "file"))[:255],
                     original_filename=str(att.get("original_filename", "file"))[:255],
-                    mime_type=str(att.get("mime_type", "application/octet-stream"))[:128],
+                    mime_type=canonical_mime,
                     file_extension=ext,
                     size_bytes=len(payload),
                     sha256_checksum=checksum,

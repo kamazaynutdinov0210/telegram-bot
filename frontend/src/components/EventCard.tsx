@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api } from '@/api/client';
+import { api, apiUrl, safeExternalUrl } from '@/api/client';
 import { useApp } from '@/context/AppContext';
 import type { CalendarItem } from '@/types';
 import { formatBytes, formatDate, fileIcon, PriorityChip, StatusChip, TypeIcon } from './ui';
@@ -95,7 +95,7 @@ export function EventCard({
                 <div className="small bold truncate">{att.display_name}</div>
                 <div className="tiny muted">{formatBytes(att.size_bytes)}</div>
               </div>
-              <a className="btn btn-ghost btn-sm" href={att.download_url.startsWith('http') ? att.download_url : `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}${att.download_url}`} target="_blank" rel="noreferrer">↓</a>
+              <a className="btn btn-ghost btn-sm" href={apiUrl(att.download_url)} target="_blank" rel="noreferrer">↓</a>
             </div>
           ))}
           {item.attachments.length > 2 && (
@@ -115,9 +115,9 @@ export function EventCard({
           {item.notes && <span className="truncate">📝 {item.notes}</span>}
         </div>
       )}
-      {item.submission_link && (
+      {safeExternalUrl(item.submission_link) && (
         <a className="btn btn-ghost btn-sm" style={{ marginTop: 8 }}
-           href={item.submission_link} target="_blank" rel="noreferrer">🔗 Submission link</a>
+           href={safeExternalUrl(item.submission_link)!} target="_blank" rel="noreferrer">🔗 Submission link</a>
       )}
 
       <div className="event-actions">

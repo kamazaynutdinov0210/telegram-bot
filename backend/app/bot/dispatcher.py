@@ -75,6 +75,14 @@ def create_dispatcher() -> Dispatcher:
     return dispatcher
 
 
+async def close_bot() -> None:
+    """Close the shared bot's HTTP session if it was ever created."""
+    global _bot
+    if _bot is not None:
+        await _bot.session.close()
+        _bot = None
+
+
 def __getattr__(name: str):
     """Lazy module-level singletons for ``bot`` and ``dp``."""
     global _bot, _dp
@@ -89,4 +97,4 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-__all__ = ["create_bot", "create_dispatcher", "build_storage"]
+__all__ = ["create_bot", "create_dispatcher", "build_storage", "close_bot"]

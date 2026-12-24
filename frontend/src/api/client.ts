@@ -60,6 +60,22 @@ const isLocal = typeof window !== 'undefined'
 const BASE = configuredBase
   || (isLocal ? 'http://localhost:8000' : (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8000'));
 const PREFIX = `${BASE}/api/v1`;
+
+/** Turn an API-relative URL (e.g. an attachment download_url) into an absolute one. */
+export function apiUrl(path: string): string {
+  return path.startsWith('http') ? path : `${BASE}${path}`;
+}
+
+/** Return the link only if it is an absolute http(s) URL; blocks javascript:/data: links. */
+export function safeExternalUrl(link: string | null | undefined): string | null {
+  if (!link) return null;
+  try {
+    const url = new URL(link.trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 const TOKEN_KEY = 'chronomate_token';
 
 let accessToken: string | null = localStorage.getItem(TOKEN_KEY);

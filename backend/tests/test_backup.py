@@ -303,3 +303,65 @@ async def test_restore_rejects_attachment_checksum_mismatch(client: AsyncClient)
     assert response.status_code == 400
     assert "checksum" in response.json()["detail"].lower()
 
+
+
+@pytest.mark.asyncio
+async def test_restore_ignores_declared_mime_and_foreign_focus_item(
+    client: AsyncClient, db_session
+) -> None:
+    victim = await _auth(client, 89006)
+    victim_item = (
+        await client.post("/api/v1/items", headers=victim, json={"title": "Private"})
+    ).json()["id"]
+
+    headers = await _auth(client, 89007)
+    item_id = str(uuid.uuid4())
+    manifest = _manifest(
+        items=[
+            {
+                "id": item_id,
+                "title": "Crafted",
+                "attachments": [
+                    {
+                        "id": str(uuid.uuid4()),
+                        "display_name": "notes.pdf",
+                        "original_filename": "notes.pdf",
+                        "mime_type": "text/html",
+                        "file_extension": "pdf",
+                        "size_bytes": len(PDF),
+                        "purpose": "reference",
+                        "file": "attachments/notes.bin",
+                    }
+                ],
+            }
+        ],
+        focus_sessions=[
+            {
+                "id": str(uuid.uuid4()),
+                "item_id": victim_item,
+                "status": "completed",
+                "planned_minutes": 25,
+            }
+        ],
+    )
+    content = _archive(
+        [("manifest.json", json.dumps(manifest).encode()), ("attachments/notes.bin", PDF)]
+    )
+    response = await client.post(
+        "/api/v1/backup/restore/apply",
+        headers=headers,
+        files={"file": ("backup.zip", content, "application/zip")},
+        data={"strategy": "skip", "confirm": "true"},
+    )
+    assert response.status_code == 200, response.text
+
+    files = (await client.get("/api/v1/attachments", headers=headers)).json()
+    assert [f["mime_type"] for f in files] == ["application/pdf"]
+
+    from sqlalchemy import select
+
+    from app.models.focus_session import FocusSession
+
+    item_ids = (await db_session.execute(select(FocusSession.item_id))).scalars().all()
+    assert item_ids, "focus session should have been restored"
+    assert uuid.UUID(victim_item) not in set(item_ids)

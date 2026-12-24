@@ -656,3 +656,69 @@ a { color: var(--primary); text-decoration: none; }
   .timer-ring { width: 190px; height: 190px; }
 }
 
+
+/* ---------- Home — Direction A "Midnight Violet" ---------- */
+.home-greeting { display: flex; align-items: center; gap: var(--space-2); margin: 2px 2px var(--space-4); }
+.home-date { font-size: 13px; font-weight: 550; color: var(--text-2); }
+.home-title { font-size: 24px; font-weight: 740; letter-spacing: -.7px; line-height: 1.2; margin-top: 2px; }
+.icon-btn.round { width: 40px; height: 40px; border-radius: 50%; }
+.home-section-title { font-size: 17px; font-weight: 720; letter-spacing: -.3px; }
+
+/* Next-up card: brighter brand gradient + glow than the generic hero. */
+.hero-card.next-up { background: var(--grad-brand); border-radius: 20px; padding: 18px; margin-bottom: var(--space-3); }
+.next-up-chip {
+  display: inline-flex; align-items: center; align-self: flex-start;
+  padding: 4px 10px; border-radius: 99px;
+  background: rgba(255, 255, 255, .18); color: #fff;
+  font-size: 11px; font-weight: 700; letter-spacing: .7px; text-transform: uppercase;
+}
+.next-up-title { font-size: 21px; font-weight: 740; letter-spacing: -.5px; line-height: 1.25; margin-top: 10px; overflow-wrap: anywhere; }
+.next-up-meta { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; font-weight: 550; color: #ded8ff; }
+.next-up-progress { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .2); overflow: hidden; margin-top: 14px; }
+.next-up-progress > span { display: block; height: 100%; border-radius: 3px; background: #fff; transition: width var(--dur) var(--ease); }
+.next-up-progress-label { font-size: 11px; color: rgba(255, 255, 255, .75); margin-top: 6px; }
+.next-up-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: 14px; }
+.next-up-actions .btn { justify-content: center; min-height: 44px; border-radius: 12px; font-size: 14px; }
+.hero-card.next-up .btn { background: #fff; color: #42358f; }
+.hero-card.next-up .btn-ghost { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, .38); }
+.hero-card.next-up .btn-ghost:hover { background: rgba(255, 255, 255, .1); }
+
+.metric-grid.metric-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.metric-grid-3 .metric-card { border-radius: 16px; padding: 12px 10px; }
+.metric-grid-3 .metric-head { font-size: 11px; gap: 5px; }
+.metric-grid-3 .metric-head span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.metric-grid-3 .metric-value { font-size: 19px; }
+
+/* Agenda rows: time · colour bar · title · type chip · complete. */
+.home-agenda-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.home-agenda-row {
+  --tone: var(--primary);
+  display: flex; align-items: center; gap: 6px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; padding: 0 8px 0 0; box-shadow: var(--shadow-sm);
+}
+.home-agenda-row.tone-event { --tone: var(--primary); }
+.home-agenda-row.tone-assignment { --tone: var(--warning); }
+.home-agenda-row.tone-exam { --tone: var(--danger); }
+.home-agenda-row.tone-task { --tone: var(--success); }
+.home-agenda-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px;
+  padding: 12px 6px 12px 14px; min-height: 60px; text-align: left;
+}
+.home-agenda-when { display: flex; flex-direction: column; gap: 2px; width: 60px; flex-shrink: 0; }
+.home-agenda-time { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+.home-agenda-dur { font-size: 11px; color: var(--text-3); }
+.home-agenda-bar { width: 3px; align-self: stretch; min-height: 36px; border-radius: 2px; background: var(--tone); flex-shrink: 0; }
+.home-agenda-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.home-agenda-title { font-size: 15px; font-weight: 650; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-agenda-meta { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-agenda-type { color: var(--tone); font-weight: 650; }
+.home-agenda-check { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; }
+.home-agenda-row.is-done { opacity: .6; }
+.home-agenda-row.is-done .home-agenda-title { text-decoration: line-through; }
+.home-agenda-main:active { background: var(--surface-2); border-radius: 14px; }
+
+@media (max-width: 360px) {
+  .home-agenda-when { width: 52px; }
+  .metric-grid.metric-grid-3 { grid-template-columns: 1fr 1fr; }
+}

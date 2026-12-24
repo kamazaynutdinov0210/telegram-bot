@@ -79,3 +79,24 @@ async def test_tokens_are_encrypted_at_rest(
     assert user.google_calendar_connected is False
     assert user.encrypted_google_tokens is None
     assert service.is_connected() is False
+
+
+@pytest.mark.asyncio
+async def test_oauth_state_is_not_an_api_session_token(client, test_settings: Settings) -> None:
+    """The state travels through Google and browser history; it must not log in."""
+    from uuid import UUID
+
+    from tests.conftest import build_signed_init_data
+
+    resp = await client.post(
+        "/api/v1/auth/telegram",
+        json={"init_data": build_signed_init_data({"id": 97001, "username": "state_u"})},
+    )
+    user_id = UUID(resp.json()["user"]["id"])
+    state = state_token(user_id, test_settings)
+
+    me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {state}"})
+    assert me.status_code == 401
+    session = resp.json()["access_token"]
+    ok = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {session}"})
+    assert ok.status_code == 200

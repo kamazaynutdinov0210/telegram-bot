@@ -70,6 +70,10 @@ def test_valid_production_configuration_passes() -> None:
         ),
         ({"JWT_ALGORITHM": "none"}, "JWT_ALGORITHM"),
         ({"OAUTH_ENCRYPTION_KEY": "not-a-fernet-key"}, "OAUTH_ENCRYPTION_KEY"),
+        (
+            {"OAUTH_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="},
+            "OAUTH_ENCRYPTION_KEY",
+        ),
         ({"TELEGRAM_BOT_TOKEN": ""}, "TELEGRAM_BOT_TOKEN"),
         ({"TELEGRAM_BOT_TOKEN": "not-a-token"}, "TELEGRAM_BOT_TOKEN"),
         ({"PUBLIC_BASE_URL": "http://chronomate.app"}, "PUBLIC_BASE_URL"),

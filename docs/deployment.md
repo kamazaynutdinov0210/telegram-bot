@@ -1,5 +1,7 @@
 # Deployment
 
+> **Production setup:** Follow the step-by-step [`docs/deployment/setup-vercel-and-render.md`](deployment/setup-vercel-and-render.md) guide (or the service-specific [`render.md`](deployment/render.md), [`vercel.md`](deployment/vercel.md), and [`cloudflare.md`](deployment/cloudflare.md) docs).
+
 ## Local development (Windows, current workflow)
 1. `cp .env.example .env` and fill in secrets/token.
 2. `docker compose up -d postgres` (local Postgres on port 5433).

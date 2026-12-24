@@ -92,35 +92,14 @@ class BotService:
         tz_override: str | None = None,
     ) -> tuple[str, Any]:
         """Return formatted date-detail text and inline keyboard."""
-        from app.bot.formatting import date_header_text, empty_date_text, item_card_text
+        from app.bot.formatting import date_agenda_text, empty_date_text
 
         detail = await self.calendar.get_date_detail(user, target_date, tz_override=tz_override)
-        header = (
-            date_header_text(detail.date.isoformat(), detail.timezone, detail.summary.total)
-            if detail.summary.total
+        text = (
+            date_agenda_text(detail.date, detail.timezone, detail.items)
+            if detail.items
             else empty_date_text(detail.date.isoformat(), detail.timezone)
         )
-
-        blocks = [header]
-        for item in detail.items:
-            blocks.append(
-                item_card_text(
-                    title=item.title,
-                    item_type=item.item_type,
-                    priority=item.priority,
-                    status=item.status,
-                    start_at=item.start_at,
-                    end_at=item.end_at,
-                    due_at=item.due_at,
-                    all_day=item.all_day,
-                    timezone=item.timezone,
-                    course_name=item.course_name,
-                    location=item.location,
-                    description=item.description,
-                    attachment_count=len(item.attachments),
-                )
-            )
-        text = "\n".join(blocks)
 
         # Simple keyboard: back to menu + today
         from app.bot.keyboards import date_navigation_keyboard

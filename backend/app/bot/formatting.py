@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from html import escape
 
 from app.models.calendar_item import ItemPriority, ItemStatus, ItemType
@@ -100,6 +100,63 @@ def date_header_text(target_date_str: str, timezone: str, total: int) -> str:
         f"🌐 Timezone: <code>{escape(timezone)}</code>\n"
         f"📋 {total} item{'s' if total != 1 else ''} scheduled or due today."
     )
+
+
+def _local_hhmm(dt: datetime, tz_name: str | None) -> str:
+    try:
+        from zoneinfo import ZoneInfo
+
+        tz = ZoneInfo(tz_name) if tz_name else None
+    except Exception:
+        tz = None
+    if dt.tzinfo is None:
+        # Stored times are UTC; some drivers (SQLite) return them naive.
+        dt = dt.replace(tzinfo=UTC)
+    return (dt.astimezone(tz) if tz else dt).strftime("%H:%M")
+
+
+def date_agenda_text(target_date, timezone: str, items) -> str:
+    """Compact one-message agenda for a day (design direction A).
+
+    One line per item: type emoji, time, bold title, then location/course on
+    the same line. Completed items are struck through. Ends with a summary.
+    """
+    lines = [f"📅 <b>{target_date.strftime('%A, %d %B').replace(' 0', ' ')}</b>", ""]
+    due_count = 0
+    done_count = 0
+    for item in items:
+        done = item.status == ItemStatus.COMPLETED
+        done_count += done
+        if item.all_day:
+            when = "all day"
+        elif item.start_at:
+            when = _local_hhmm(item.start_at, timezone)
+        elif item.due_at:
+            when = _local_hhmm(item.due_at, timezone)
+        else:
+            when = "—"
+        is_due = item.due_at is not None and item.start_at is None
+        due_count += is_due and not done
+        title = f"<b>{escape(item.title)}</b>"
+        if done:
+            title = f"<s>{title}</s>"
+        extra = " · ".join(escape(x) for x in (item.location, item.course_name) if x)
+        icon = "✅" if done else _TYPE_EMOJI.get(item.item_type, "📅")
+        line = f"{icon} <code>{when}</code>  {title}"
+        if is_due and not done:
+            line += " — due"
+        if extra:
+            line += f"\n      <i>{extra}</i>"
+        lines.append(line)
+
+    total = len(items)
+    summary = [f"{total} item{'s' if total != 1 else ''}"]
+    if due_count:
+        summary.append(f"{due_count} due today")
+    if done_count:
+        summary.append(f"{done_count} done")
+    lines += ["", " · ".join(summary), f"🌐 <code>{escape(timezone)}</code>"]
+    return "\n".join(lines)
 
 
 def empty_date_text(target_date_str: str, timezone: str) -> str:
@@ -289,6 +346,7 @@ def help_text() -> str:
 __all__ = [
     "item_card_text",
     "date_header_text",
+    "date_agenda_text",
     "empty_date_text",
     "attachments_list_text",
     "workspace_card_text",

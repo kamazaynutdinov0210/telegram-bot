@@ -1,3 +1,5 @@
+import base64
+import ipaddress
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -5,7 +7,7 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -102,6 +104,9 @@ class Settings(BaseSettings):
     MAX_REQUEST_BODY_MB: int = 25
     # Only trust X-Forwarded-For when running behind a trusted reverse proxy.
     TRUST_PROXY_HEADERS: bool = False
+    # Number of trusted proxies that append to X-Forwarded-For in front of the
+    # app (Render alone: 1; Cloudflare proxy in front of Render: 2).
+    TRUSTED_PROXY_HOPS: int = 1
 
     # Backup archives (separate from per-file upload limits)
     MAX_BACKUP_SIZE_MB: int = 100
@@ -165,6 +170,32 @@ class Settings(BaseSettings):
                 "Unsafe production configuration:\n- " + "\n- ".join(problems)
             )
 
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def _normalise_async_db_url(cls, v: str) -> str:
+        # Managed hosts (Render, Heroku-style providers) issue plain
+        # postgres:// or postgresql:// URLs; the app needs the asyncpg driver.
+        return _with_driver(v, "asyncpg") if isinstance(v, str) else v
+
+    @field_validator("DATABASE_SYNC_URL", mode="before")
+    @classmethod
+    def _normalise_sync_db_url(cls, v: str) -> str:
+        # SQLAlchemy's default driver for postgresql:// is psycopg2, which is
+        # not a dependency; Alembic uses psycopg (v3).
+        return _with_driver(v, "psycopg") if isinstance(v, str) else v
+
+    @model_validator(mode="after")
+    def _derive_sync_db_url(self) -> "Settings":
+        # One DATABASE_URL is enough on a managed host: derive the Alembic URL
+        # from it unless DATABASE_SYNC_URL was configured explicitly.
+        if "DATABASE_SYNC_URL" not in self.model_fields_set:
+            prefix = "postgresql+asyncpg://"
+            if self.DATABASE_URL.startswith(prefix):
+                self.DATABASE_SYNC_URL = (
+                    "postgresql+psycopg://" + self.DATABASE_URL[len(prefix):]
+                )
+        return self
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def _assemble_cors(cls, v: str | list[str]) -> list[str]:
@@ -183,6 +214,36 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def _with_driver(url: str, driver: str) -> str:
+    """Add an explicit SQLAlchemy driver to a bare PostgreSQL URL."""
+    for scheme in ("postgres://", "postgresql://"):
+        if url.startswith(scheme):
+            return f"postgresql+{driver}://" + url[len(scheme):]
+    return url
+
+
+def is_public_webhook_url(url: str) -> bool:
+    """Return True when Telegram can deliver updates to ``url``.
+
+    Webhooks must be public HTTPS endpoints. Telegram rejects localhost and
+    private/reserved addresses, so treating those as "no webhook" lets local
+    deployments use polling instead of crashing the API at startup.
+    """
+    parsed = urlsplit((url or "").strip())
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return not (
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified
+    )
 
 
 _PLACEHOLDER_MARKERS = (
@@ -224,6 +285,12 @@ def _secret_issues(settings: Settings) -> list[str]:
         Fernet(settings.OAUTH_ENCRYPTION_KEY.encode("utf-8"))
     except Exception:
         issues.append("OAUTH_ENCRYPTION_KEY must be a valid Fernet key.")
+    else:
+        # The built-in default is a valid (all-zero) key: it would encrypt
+        # Google tokens with a key published in the source code.
+        raw_key = base64.urlsafe_b64decode(settings.OAUTH_ENCRYPTION_KEY.encode("utf-8"))
+        if len(set(raw_key)) < 8:
+            issues.append("OAUTH_ENCRYPTION_KEY is a default or low-entropy key.")
     if not _TELEGRAM_TOKEN_RE.match(settings.TELEGRAM_BOT_TOKEN or ""):
         issues.append("TELEGRAM_BOT_TOKEN must be a valid BotFather token.")
     return issues

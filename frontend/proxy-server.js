@@ -26,10 +26,18 @@ const MIME = {
 };
 
 function serveStatic(req, res) {
-  const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  } catch {
+    // Malformed %-encoding must not crash the whole server.
+    res.writeHead(400); res.end('Bad request'); return;
+  }
   let filePath = path.join(DIST, urlPath === '/' ? 'index.html' : urlPath);
   const resolved = path.resolve(filePath);
-  if (!resolved.startsWith(path.resolve(DIST))) {
+  const root = path.resolve(DIST);
+  // Require a path separator after the root so a sibling like "dist-x" is rejected.
+  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
     res.writeHead(403); res.end('Forbidden'); return;
   }
   if (!fs.existsSync(resolved) || fs.statSync(resolved).isDirectory()) {

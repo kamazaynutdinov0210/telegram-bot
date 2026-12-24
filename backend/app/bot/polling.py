@@ -14,7 +14,7 @@ import logging
 
 from app.bot.dispatcher import bot, dp
 from app.bot.handlers import register_routers
-from app.bot.setup import configure_bot_menu
+from app.bot.setup import configure_bot_menu, ensure_polling_allowed
 from app.core.config import get_settings
 
 logging.basicConfig(
@@ -45,9 +45,13 @@ async def on_shutdown() -> None:
 
 async def main() -> None:
     settings.validate_runtime()
+    ensure_polling_allowed(settings)
     if not settings.TELEGRAM_BOT_TOKEN:
         logger.error("TELEGRAM_BOT_TOKEN is not set. Check your .env file.")
         return
+    # getUpdates fails with 409 Conflict while a webhook is registered (e.g. left
+    # over from an earlier webhook deployment). Pending updates are kept.
+    await bot.delete_webhook(drop_pending_updates=False)
     await on_startup()
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
